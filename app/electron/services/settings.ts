@@ -64,7 +64,7 @@ export class SettingsStore extends EventEmitter {
     return resolveLocale("auto", this.meta.locale ?? "en")
   }
 
-  /** This build's version (sent to the relay, which treats builds before accounts as guests). */
+  /** This build's local application version. */
   appVersion(): string {
     return this.meta.version
   }
