@@ -79,6 +79,7 @@ export function PanelWindow() {
             {tab === "answers" ? (
               <button
                 type="button"
+                disabled={!autoAllowed}
                 onClick={() => update({ autoAnswer: handsFree ? "off" : "questions" })}
                 title={handsFree ? t("Questions heard in the meeting are answered automatically. Click to turn off.") : t("Click to answer questions from the meeting automatically.")}
                 className={cn(
@@ -477,13 +478,14 @@ function Message({ message }: { message: ChatMessage }) {
       {message.kind === "screenshot" && <div className="mb-0.5 flex items-center gap-1 text-[10.5px] text-sky-200/50"><Camera className="h-3 w-3" /> {t("Screen")}</div>}
       {message.kind === "error" ? <p className="selectable text-[12.5px]">{message.text}</p> : <Markdown text={message.text} />}
       {message.kind !== "error" && (
-        <div className="absolute right-1 top-1 flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
+        <div className="absolute right-1 top-1 flex items-center gap-0.5 opacity-70 transition-opacity group-hover:opacity-100">
           <button
             type="button"
             onClick={() => void readAloud()}
             disabled={speaking}
             title={t("Read answer aloud with Deepgram")}
-            className="rounded p-1 text-white/40 hover:bg-white/10 hover:text-white disabled:opacity-50"
+            aria-label={t("Read answer aloud")}
+            className="rounded p-1 text-white/55 hover:bg-white/10 hover:text-white disabled:opacity-50"
           >
             <Volume2 className={cn("h-3 w-3", speaking && "animate-pulse text-sky-300")} />
           </button>
@@ -726,7 +728,7 @@ function SettingsTab({ settings, update, autoAllowed }: {
             {(Object.keys(TRANSCRIPTION_ENGINE_LABELS) as TranscriptionEngine[]).map((engine) => <option key={engine} value={engine}>{t(TRANSCRIPTION_ENGINE_LABELS[engine])}</option>)}
           </Select>
         </SettingRow>
-        {langMarker}
+        <SettingRow label={t("Meeting language")} hint={t("The language spoken in the meeting.")}>
           <Select value={settings.audioLanguage} onChange={(e) => void update({ audioLanguage: e.target.value as LanguageCode })} className={PICK} aria-label={t("Meeting language")}>
             {LANGUAGES.map((l) => <option key={l.code} value={l.code}>{l.name}</option>)}
           </Select>
