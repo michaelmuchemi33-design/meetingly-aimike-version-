@@ -14,7 +14,6 @@ import { DeepgramSocket } from "./deepgram"
 import type { AsrModel } from "./asrModel"
 import { LocalAsrSocket, type RefineOptions } from "./localAsr"
 import type { MeetingStore } from "./meetings"
-import type { ReportGenerator } from "./reports"
 import type { SettingsStore } from "./settings"
 import { t } from "../../shared/i18n"
 
