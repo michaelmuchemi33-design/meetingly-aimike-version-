@@ -17,9 +17,6 @@ export interface LlmResult {
 /** Request purpose, retained for the chat service interface. All requests use the configured endpoint. */
 export type LlmTask = "answer" | "auto" | "suggest" | "vision" | "report"
 
-/** The wire format needs a model name; the relay ignores it. */
-const RELAY_MODEL = "relay"
-
 interface Route {
   client: OpenAI
   model: string
@@ -59,7 +56,7 @@ ${key}`
   }
 
   /** Chat completion; streams through `onChunk` when provided. */
-  async chat(messages: LlmMessage[], onChunk?: (delta: string) => void, task: LlmTask = "answer"): Promise<LlmResult> {
+  async chat(messages: LlmMessage[], onChunk?: (delta: string) => void, _task: LlmTask = "answer"): Promise<LlmResult> {
     const route = this.route()
     const params = { model: route.model, messages, ...reasoningFor(route.model) }
     try {
@@ -90,7 +87,7 @@ ${key}`
   /** Send a local CV PDF directly to OpenRouter once and return a factual, compact profile summary. */
   async summarizeCvPdf(base64Pdf: string, filename: string): Promise<string> {
     const route = this.route()
-    if (!/openrouter\\.ai/i.test(this.settings.get().ownKey?.baseUrl ?? "")) {
+    if (!/openrouter\.ai/i.test(this.settings.get().ownKey?.baseUrl ?? "")) {
       throw new Error(t("CV PDF import requires the OpenRouter provider. Select OpenRouter in AI settings first."))
     }
     if (!base64Pdf || base64Pdf.length > 20 * 1024 * 1024) {
@@ -157,8 +154,8 @@ export function describeRelayError(err: unknown): string {
   if (relay?.code && relay.message) return relayMessage(relay)
   const message = err instanceof Error ? err.message : String(err)
   if (status === 401) return t("The configured AI provider rejected the request. Check your API key and model.")
-  if (status === 429) return /transcription/i.test(message) ? t("Daily transcription limit reached. Try again tomorrow.") : t("Daily limit reached. Try again tomorrow.")
-  if (status === 402) return t("The service is temporarily out of credits. Try again later.")
+  if (status === 429) return /transcription/i.test(message) ? t("The AI provider rate limit or usage quota was reached.") : t("The AI provider rate limit or usage quota was reached.")
+  if (status === 402) return t("The AI provider reports insufficient balance or credits.")
   if (status && status >= 500) return t("The configured AI provider is temporarily unavailable. Try again shortly.")
   if (/ENOTFOUND|ECONNREFUSED|ETIMEDOUT|fetch failed|network|Connection error/i.test(message)) return t("Cannot reach the configured AI provider. Check your internet connection.")
   return message
