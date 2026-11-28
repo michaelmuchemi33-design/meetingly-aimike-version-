@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest"
 import { RecordingSession, type TranscriptionSocket } from "../electron/services/session"
 import { SettingsStore } from "../electron/services/settings"
 import { MeetingStore } from "../electron/services/meetings"
+import { ReportGenerator } from "../electron/services/reports"
 import type { Llm } from "../electron/services/llm"
 
 const dirs: string[] = []
