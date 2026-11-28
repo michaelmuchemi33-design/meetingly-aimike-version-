@@ -223,10 +223,8 @@ export class RecordingSession extends EventEmitter {
   private engineChoice() {
     const settings = this.deps.settings.get()
     const language = getLanguage(settings.audioLanguage)
-    // Direct Deepgram is selected only when the user has saved their own key.
-    // Otherwise, the on-device model is used without contacting Meetingly infrastructure.
-    const deepgramReady = Boolean(this.deps.getDeepgramKey?.())
-    const local = settings.transcriptionEngine === "local" || !deepgramReady
+    // The selected engine is explicit: Deepgram requires the user's key; local mode uses the on-device model.
+    const local = settings.transcriptionEngine === "local"
     return { language, local, key: language.code + ":" + (local ? "local" : "deepgram") }
   }
 
