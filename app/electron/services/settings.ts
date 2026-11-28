@@ -158,7 +158,7 @@ export function normalize(s: Settings): Settings {
     prompts: prompts.length > 0 ? prompts : [DEFAULT_PROMPT],
     activePromptId,
     shortcuts,
-    cloud: s.cloud && typeof s.cloud.token === "string" && s.cloud.token ? s.cloud : null,
+    cloud: null,
     ownKey:
       s.ownKey && typeof s.ownKey.baseUrl === "string" && /^https?:\/\//i.test(s.ownKey.baseUrl) && typeof s.ownKey.model === "string" && s.ownKey.model
         ? { baseUrl: s.ownKey.baseUrl, model: s.ownKey.model, key: typeof s.ownKey.key === "string" ? s.ownKey.key : "" }
@@ -170,9 +170,9 @@ export function normalize(s: Settings): Settings {
     interviewDetails: typeof s.interviewDetails === "string" ? s.interviewDetails.slice(0, 12000) : "",
     cvSummary: typeof s.cvSummary === "string" ? s.cvSummary.slice(0, 12000) : "",
     cvFileName: typeof s.cvFileName === "string" ? s.cvFileName.slice(0, 240) : "",
-    suggestions: s.suggestions !== false,
-    keepMeetingsLocal: s.keepMeetingsLocal === true,
+    suggestions: false,
+    keepMeetingsLocal: true,
     autoLaunch: s.autoLaunch === true,
-    stealth: s.stealth !== false
+    stealth: false
   }
 }
