@@ -578,13 +578,6 @@ function Transcript(props: {
           {(Object.keys(AUDIO_SOURCE_LABELS) as AudioSource[]).map((s) => <option key={s} value={s}>{t(AUDIO_SOURCE_LABELS[s])}</option>)}
         </Select>
         {source !== "system" && <MicPicker value={deviceId} onChange={onDevice} />}
-        <label
-          className="flex shrink-0 cursor-pointer items-center gap-1.5 px-1.5 text-[11px] text-white/55"
-          title={t("Suggested questions while listening. Off: just the transcript, nothing is sent to the AI for suggestions.")}
-        >
-          {t("Suggestions")}
-          <Toggle size="sm" checked={suggestions} onChange={onSuggestions} label={t("Suggested questions")} />
-        </label>
         <Button variant="ghost" size="icon-sm" onClick={copy} disabled={!text} title={t("Copy transcript")}>
           {copied ? <Check className="h-3.5 w-3.5 text-emerald-300" /> : <Copy className="h-3.5 w-3.5" />}
         </Button>
