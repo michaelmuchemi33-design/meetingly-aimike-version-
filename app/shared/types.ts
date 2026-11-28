@@ -374,7 +374,7 @@ export interface Utterance {
 
 export type ChatRole = "user" | "assistant"
 /** "auto" marks turns produced by hands-free answering (the question heard, then the reply). */
-export type ChatKind = "text" | "screenshot" | "error" | "auto"
+export type ChatKind = "text" | "screenshot" | "image" | "error" | "auto"
 
 export interface ChatMessage {
   id: string

@@ -21,6 +21,7 @@ export interface IpcDeps {
   saveDeepgramKey: (key: string) => ReturnType<SettingsStore["view"]>
   speak: (text: string) => Promise<string> | string
   importCv: () => Promise<ReturnType<SettingsStore["view"]> | null>
+  transcribeVoice: (audioBase64: string, mimeType: string) => Promise<string>
 }
 
 type Handler<K extends InvokeChannel> = (
@@ -112,6 +113,12 @@ export function registerIpc(deps: IpcDeps): void {
   handle("chat:answer-last", () => chat.answerLast())
   handle("chat:clear", () => chat.clear())
   handle("chat:screenshot", (_e, prompt) => chat.screenshot(prompt))
+  handle("chat:image", (_e, input) => chat.analyzeImage(input.imageBase64, input.prompt))
+  handle("chat:voice", async (_e, input) => {
+    const transcript = await deps.transcribeVoice(input.audioBase64, input.mimeType)
+    void chat.send(transcript)
+    return transcript
+  })
 
   // Your own API key
   handle("ownkey:models", (_e, input) => ownKey.models(input))

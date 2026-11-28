@@ -8,12 +8,13 @@ import { ChatService } from "./services/chat"
 import { Llm } from "./services/llm"
 import { MeetingStore } from "./services/meetings"
 import { RecordingSession } from "./services/session"
-import { deepgramSpeak } from "./services/deepgram"
+import { deepgramSpeak, deepgramTranscribe } from "./services/deepgram"
 import { AsrModel } from "./services/asrModel"
 import { RefineModels } from "./services/refine"
 import { SettingsStore } from "./services/settings"
 import { TranscriptAutosave } from "./services/transcriptFiles"
 import { setLocale } from "../shared/i18n"
+import { getLanguage } from "../shared/types"
 import { OwnKeyService } from "./services/ownKey"
 import { keychainBox, sealLegacyOwnKey } from "./services/secretBox"
 import { ShortcutManager } from "./shortcuts"
@@ -140,6 +141,11 @@ function bootstrap(): void {
       const stored = settings.get().deepgramKey
       return deepgramSpeak(text, stored ? box.decrypt(stored) : "")
     }
+    const transcribeVoice = (audioBase64: string, mimeType: string) => {
+      const stored = settings.get().deepgramKey
+      const apiKey = stored ? box.decrypt(stored) : ""
+      return deepgramTranscribe(audioBase64, mimeType, apiKey, getLanguage(settings.get().audioLanguage).deepgram)
+    }
     const importCv = async () => {
       const picked = await dialog.showOpenDialog({
         title: "Import CV PDF",
@@ -157,7 +163,7 @@ function bootstrap(): void {
       settings.update({ cvSummary: summary, cvFileName: filename })
       return settings.view()
     }
-    registerIpc({ settings, windows, session, chat, meetings, logger, ownKey, transcripts, saveDeepgramKey, speak, importCv })
+    registerIpc({ settings, windows, session, chat, meetings, logger, ownKey, transcripts, saveDeepgramKey, speak, importCv, transcribeVoice })
     instrument({ logger, settings, session, chat, windows })
     applySettings()
     settings.onChange(applySettings)

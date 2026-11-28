@@ -273,6 +273,7 @@ export function buildMessages(parts: PromptParts): LlmMessage[] {
     if (m.kind === "error") continue
     let content = m.text
     if (m.kind === "screenshot") content = `[Screenshot analysis]\n${m.text}`
+    if (m.kind === "image" && m.role === "user") content = `[Image analysis request] ${m.text}`
     if (m.kind === "auto" && m.role === "user") content = `[Heard in the meeting] ${m.text}`
     messages.push({ role: m.role, content })
   }

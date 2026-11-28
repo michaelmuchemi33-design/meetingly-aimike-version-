@@ -131,6 +131,49 @@ export class DeepgramSocket extends EventEmitter {
   }
 }
 
+/** Transcribe a completed push-to-talk recording through Deepgram's prerecorded endpoint. */
+export async function deepgramTranscribe(
+  audioBase64: string,
+  mimeType: string,
+  apiKey: string,
+  language = "en"
+): Promise<string> {
+  if (!apiKey) throw new Error(t("Add your Deepgram API key in Settings to use voice chat."));
+  if (!audioBase64 || audioBase64.length > 14 * 1024 * 1024) {
+    throw new Error(t("The voice recording is empty or too large. Keep recordings under 60 seconds."));
+  }
+  const mediaType = mimeType.split(";")[0].trim().toLowerCase();
+  if (!/^audio\/(webm|ogg|wav|mpeg|mp4|x-wav|flac|aac)$/.test(mediaType)) {
+    throw new Error(t("This audio format is not supported. Try recording again."));
+  }
+  const bytes = Buffer.from(audioBase64, "base64");
+  if (!bytes.length || bytes.length > 10 * 1024 * 1024) {
+    throw new Error(t("The voice recording is empty or too large. Keep recordings under 60 seconds."));
+  }
+  const query = new URLSearchParams({ model: "nova-3", language, smart_format: "true", punctuate: "true" });
+  const response = await fetch("https://api.deepgram.com/v1/listen?" + query.toString(), {
+    method: "POST",
+    headers: { Authorization: "Token " + apiKey, "Content-Type": mediaType },
+    body: bytes,
+    signal: AbortSignal.timeout(60_000)
+  });
+  if (!response.ok) {
+    const detail = await response.text().catch(() => "");
+    const message = response.status === 401 || response.status === 403
+      ? t("Deepgram rejected the API key. Check the key in Settings.")
+      : response.status === 402 || response.status === 429
+        ? t("Deepgram transcription is unavailable because the account has insufficient balance or has reached a usage limit.")
+        : t("Deepgram transcription failed (HTTP {status}): {detail}", { status: response.status, detail: detail.slice(0, 180) });
+    throw new Error(message);
+  }
+  const payload = await response.json() as {
+    results?: { channels?: Array<{ alternatives?: Array<{ transcript?: string }> }> }
+  };
+  const transcript = payload.results?.channels?.[0]?.alternatives?.[0]?.transcript?.trim() ?? "";
+  if (!transcript) throw new Error(t("No speech was detected. Hold the microphone button and try again."));
+  return transcript;
+}
+
 /** Synthesize spoken output with Deepgram Aura; returns MP3 bytes as base64 for a renderer audio element. */
 export async function deepgramSpeak(text: string, apiKey: string, voice = "aura-2-thalia-en"): Promise<string> {
   const trimmed = text.trim()

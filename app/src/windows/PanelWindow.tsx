@@ -255,6 +255,27 @@ function Answers({ listening, handsFree, autoAllowed }: { listening: boolean; ha
         </div>
       )}
 
+      {cameraOpen && (
+        <div className="border-t border-white/10 bg-black/40 p-2">
+          <video ref={videoRef} muted playsInline className="mx-auto max-h-44 w-full rounded-md bg-black object-contain" />
+          <div className="mt-1.5 flex items-center justify-between gap-2">
+            <span className="text-[10px] text-white/45">Camera preview is active. Capture only when ready.</span>
+            <div className="flex gap-1">
+              <button type="button" onClick={() => void captureCamera()} disabled={cameraBusy || busy} className="rounded-md bg-sky-500 px-2.5 py-1 text-[11px] font-medium text-white disabled:opacity-50">Capture photo</button>
+              <button type="button" onClick={stopCamera} className="rounded-md bg-white/10 px-2.5 py-1 text-[11px] text-white/80">Close</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {(voiceRecording || voiceSending || voiceError) && (
+        <div className="flex items-center gap-2 border-t border-white/10 px-2.5 py-1 text-[10.5px]">
+          {voiceRecording ? <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-rose-400" /> : null}
+          <span className={cn("min-w-0 flex-1", voiceError ? "text-amber-200" : "text-white/50")}>
+            {voiceError || (voiceRecording ? "Recording — release Ctrl+L or the microphone button to send" : voiceSending ? "Transcribing your voice…" : "")}
+          </span>
+          {voiceError && <button type="button" className="text-white/45" onClick={() => setVoiceError(null)}>Dismiss</button>}
+        </div>
+      )}
       <ProviderBar />
 
       <form
@@ -264,15 +285,30 @@ function Answers({ listening, handsFree, autoAllowed }: { listening: boolean; ha
           send(input)
         }}
       >
-        <Button type="button" variant="ghost" size="icon-sm" title={t("Analyze my screen")} disabled={busy} onClick={() => void api.invoke("chat:screenshot").catch(() => {})}>
+        <input ref={imageInputRef} type="file" accept="image/*" className="hidden" onChange={onImagePicked} />
+        <button type="button" title="Attach an image" disabled={busy || cameraBusy} onClick={() => imageInputRef.current?.click()} className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-white/55 hover:bg-white/10 hover:text-white disabled:opacity-40">
+          <ImagePlus className="h-3.5 w-3.5" />
+        </button>
+        <button type="button" title="Open webcam preview" disabled={busy || cameraBusy || cameraOpen} onClick={() => void startCamera()} className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-white/55 hover:bg-white/10 hover:text-white disabled:opacity-40">
           <Camera className="h-3.5 w-3.5" />
-        </Button>
+        </button>
+        <button
+          type="button"
+          title="Hold to talk. With Meetingly focused, hold Ctrl+L; release to send."
+          disabled={busy || voiceSending}
+          onPointerDown={(event) => { event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); void startVoiceRef.current() }}
+          onPointerUp={(event) => { if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId); stopVoiceRef.current() }}
+          onPointerCancel={() => stopVoiceRef.current()}
+          className={cn("grid h-7 w-7 shrink-0 place-items-center rounded-md transition-colors disabled:opacity-40", voiceRecording ? "bg-rose-500 text-white" : "text-white/55 hover:bg-white/10 hover:text-white")}
+        >
+          <Mic className="h-3.5 w-3.5" />
+        </button>
         <input
           ref={inputRef}
           value={input}
           onChange={(e) => setInput(e.target.value)}
           disabled={busy}
-          placeholder={busy ? t("Waiting for reply…") : t("Type a message")}
+          placeholder={busy ? "Waiting for reply…" : "Type, or hold Ctrl+L to speak"}
           className="h-7 min-w-0 flex-1 rounded-md border border-white/[0.12] bg-white/5 px-2.5 text-[13px] text-white placeholder:text-white/35 focus:border-white/35 focus:outline-none"
         />
         <Button type="button" variant="ghost" size="icon-sm" onClick={() => api.invoke("chat:clear")} title={t("Clear conversation")} disabled={history.length === 0}>
@@ -284,6 +320,33 @@ function Answers({ listening, handsFree, autoAllowed }: { listening: boolean; ha
       </form>
     </>
   )
+}
+
+async function blobToBase64(blob: Blob): Promise<string> {
+  const bytes = new Uint8Array(await blob.arrayBuffer())
+  let binary = ""
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, Math.min(i + 0x8000, bytes.length)))
+  }
+  return btoa(binary)
+}
+
+async function compressImage(source: Blob): Promise<Blob> {
+  const bitmap = await createImageBitmap(source)
+  try {
+    const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height))
+    const canvas = document.createElement("canvas")
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale))
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale))
+    const context = canvas.getContext("2d")
+    if (!context) throw new Error("Could not prepare the selected image.")
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+    const output = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.82))
+    if (!output) throw new Error("Could not encode the selected image.")
+    return output
+  } finally {
+    bitmap.close()
+  }
 }
 
 /** Local provider status and the OpenRouter key editor; no user account is required. */
@@ -447,6 +510,14 @@ function Message({ message }: { message: ChatMessage }) {
         </p>
       )
     }
+    if (message.kind === "image") {
+      return (
+        <p className="selectable ml-10 flex items-center gap-1.5 rounded-lg bg-white/[0.08] px-3 py-1.5 text-[12.5px] text-white/90">
+          <Camera className="h-3.5 w-3.5 shrink-0 text-sky-300" />
+          {message.text}
+        </p>
+      )
+    }
     return <p className="selectable ml-10 rounded-lg bg-white/[0.08] px-3 py-1.5 text-[12.5px] text-white/90">{message.text}</p>
   }
   const copy = async () => {
@@ -474,7 +545,7 @@ function Message({ message }: { message: ChatMessage }) {
   }
   return (
     <div className={cn("group relative", message.kind === "error" ? "rounded-lg bg-rose-500/15 px-3 py-2 text-rose-200" : ANSWER)}>
-      {message.kind === "screenshot" && <div className="mb-0.5 flex items-center gap-1 text-[10.5px] text-sky-200/50"><Camera className="h-3 w-3" /> {t("Screen")}</div>}
+      {(message.kind === "screenshot" || message.kind === "image") && <div className="mb-0.5 flex items-center gap-1 text-[10.5px] text-sky-200/50"><Camera className="h-3 w-3" /> {message.kind === "image" ? "Image" : t("Screen")}</div>}
       {message.kind === "error" ? <p className="selectable text-[12.5px]">{message.text}</p> : <Markdown text={message.text} />}
       {message.kind !== "error" && (
         <div className="absolute right-1 top-1 flex items-center gap-0.5 opacity-70 transition-opacity group-hover:opacity-100">

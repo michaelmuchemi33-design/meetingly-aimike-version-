@@ -63,6 +63,10 @@ export interface InvokeMap {
   "chat:answer-last": () => boolean
   "chat:clear": () => void
   "chat:screenshot": (prompt?: string) => ScreenshotResult
+  /** Analyze a user-selected JPEG image; the image bytes are sent only for this request. */
+  "chat:image": (input: { imageBase64: string; prompt?: string }) => void
+  /** Transcribe one push-to-talk recording, then submit the words to chat. */
+  "chat:voice": (input: { audioBase64: string; mimeType: string }) => string
 
   /** The models an OpenAI-compatible endpoint offers (empty key: the saved one, or none). */
   "ownkey:models": (input: OwnKeyInput) => string[]
@@ -132,6 +136,8 @@ export const INVOKE_CHANNELS: InvokeChannel[] = [
   "chat:answer-last",
   "chat:clear",
   "chat:screenshot",
+  "chat:image",
+  "chat:voice",
   "ownkey:models",
   "ownkey:save",
   "ownkey:clear",
