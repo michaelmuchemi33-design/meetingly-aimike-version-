@@ -177,12 +177,12 @@ function bootstrap(): void {
     const prefetchRefine = () => {
       const s = settings.get()
       // Use on-device ASR unless Deepgram is selected and its API key is configured.
-      const onDevice = s.transcriptionEngine === "local" || !s.deepgramKey
+      const onDevice = s.transcriptionEngine === "local"
       if (onDevice && asrModel.isReady() && !process.env.IGPT_SMOKE) refineModels.prefetch(s.audioLanguage)
     }
     settings.onChange(prefetchRefine)
     // Fetch the on-device speech model in the background so the first Listen does not wait for it.
-    if ((settings.get().transcriptionEngine === "local" || !settings.get().deepgramKey) && !asrModel.isReady() && !process.env.IGPT_SMOKE) {
+    if ((settings.get().transcriptionEngine === "local") && !asrModel.isReady() && !process.env.IGPT_SMOKE) {
       let last = -10
       asrModel.on("progress", (p: number) => {
         if (p >= last + 10) {
