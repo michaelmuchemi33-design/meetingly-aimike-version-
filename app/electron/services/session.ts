@@ -34,7 +34,7 @@ interface Deps {
   onDiscarded?: () => void
 }
 
-/** What the session needs from a transcription engine (Deepgram over the relay, or on-device Nemotron). */
+/** What the session needs from a transcription engine (direct Deepgram, or on-device Nemotron). */
 export interface TranscriptionSocket extends EventEmitter {
   readonly isOpen: boolean
   /** Takes the capture's stereo stream (left = microphone, right = system audio) and transcribes each side. */
