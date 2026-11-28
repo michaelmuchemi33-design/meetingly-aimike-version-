@@ -95,6 +95,13 @@ export interface InvokeMap {
   "ownkey:clear": () => SettingsView
   /** True once after the tray asked for the own-key form (the panel takes it when it loads). */
   "ownkey:pending": () => boolean
+  /** Store a Deepgram key encrypted with the operating-system keychain. */
+  "deepgram:save-key": (key: string) => SettingsView
+  "deepgram:clear-key": () => SettingsView
+  /** Import and summarize a local CV PDF using the configured OpenRouter endpoint. */
+  "interview:import-cv": () => SettingsView | null
+  /** Generate MP3 speech from an answer using the saved Deepgram key. */
+  "audio:speak": (text: string) => string
 
 }
 
@@ -168,7 +175,11 @@ export const INVOKE_CHANNELS: InvokeChannel[] = [
   "ownkey:models",
   "ownkey:save",
   "ownkey:clear",
-  "ownkey:pending"
+  "ownkey:pending",
+  "deepgram:save-key",
+  "deepgram:clear-key",
+  "interview:import-cv",
+  "audio:speak"
 ]
 
 export const EVENT_CHANNELS: EventChannel[] = [
