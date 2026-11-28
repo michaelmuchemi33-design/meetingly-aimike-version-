@@ -6,7 +6,6 @@ import type { PlanService } from "../services/plan"
 import type { OwnKeyService } from "../services/ownKey"
 import type { Logger } from "../services/logger"
 import type { MeetingStore } from "../services/meetings"
-import type { ReportGenerator } from "../services/reports"
 import type { RecordingSession } from "../services/session"
 import type { SettingsStore } from "../services/settings"
 import type { SuggestionService } from "../services/suggestions"
@@ -20,7 +19,6 @@ export interface IpcDeps {
   chat: ChatService
   suggestions: SuggestionService
   meetings: MeetingStore
-  reports: ReportGenerator
   logger: Logger
   cloud: CloudSync
   plan: PlanService
