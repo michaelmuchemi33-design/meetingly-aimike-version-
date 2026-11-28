@@ -15,8 +15,6 @@ import { RefineModels } from "./services/refine"
 import { SettingsStore } from "./services/settings"
 import { TranscriptAutosave } from "./services/transcriptFiles"
 import { setLocale } from "../shared/i18n"
-import { SuggestionService } from "./services/suggestions"
-import { PlanService } from "./services/plan"
 import { OwnKeyService } from "./services/ownKey"
 import { keychainBox, sealLegacyOwnKey } from "./services/secretBox"
 import { ShortcutManager } from "./shortcuts"
@@ -106,7 +104,6 @@ function bootstrap(): void {
     hideForCapture: () => windows.hideForCapture(),
     canAutoAnswer: () => Boolean(settings.get().ownKey)
   })
-  const suggestions = new SuggestionService({ settings, llm, session, chat })
 
   const cloud = new CloudSync({
     settings,
@@ -117,10 +114,7 @@ function bootstrap(): void {
     cloudUrl: process.env.IGPT_CLOUD_URL || undefined
   })
   const shortcuts = new ShortcutManager({ settings, windows, session, chat, openWeb: () => {} })
-  cloud.on("state", (s) => logger.info("cloud", `status ${s.status}`, { email: s.email, error: s.error }))
-  const plan = new PlanService({ settings })
   const ownKey = new OwnKeyService({ settings, box })
-  plan.on("state", (s) => logger.info("plan", `${s.status} ${s.plan ?? ""}`, { answers: s.used?.answers, limit: s.limits?.answers }))
 
   let lastShortcuts = JSON.stringify(settings.get().shortcuts)
   const applySettings = () => {
@@ -173,7 +167,7 @@ function bootstrap(): void {
       settings.update({ cvSummary: summary, cvFileName: filename })
       return settings.view()
     }
-    registerIpc({ settings, windows, session, chat, suggestions, meetings, logger, cloud, plan, ownKey, transcripts, saveDeepgramKey, speak, importCv })
+    registerIpc({ settings, windows, session, chat, meetings, logger, ownKey, transcripts, saveDeepgramKey, speak, importCv })
     instrument({ logger, settings, session, chat, windows })
     applySettings()
     settings.onChange(applySettings)
