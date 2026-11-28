@@ -123,7 +123,7 @@ ${key}`
       const res = await route.client.chat.completions.create(
         {
           model: route.model,
-          ...(route.own ? reasoningFor(route.model) : {}),
+          ...reasoningFor(route.model),
           messages: [
             ...(system ? [{ role: "system" as const, content: system }] : []),
             {
@@ -144,67 +144,16 @@ ${key}`
   }
 }
 
-/** Turn relay / network failures into something a person can act on. */
+/** Turn direct-provider / network failures into something a person can act on. */
 export function describeRelayError(err: unknown): string {
-  // Errors from the user's own endpoint are already worded (see describeOwnKeyError).
   if (err instanceof Error && (err as { ownKey?: boolean }).ownKey) return err.message
   const status = (err as { status?: number })?.status
-  // Limits, sign-in and plan errors come with a code; word them in the interface language.
-  const relay = (err as { error?: RelayError })?.error
-  if (relay?.code && relay.message) return relayMessage(relay)
   const message = err instanceof Error ? err.message : String(err)
-  if (status === 401) return t("The configured AI provider rejected the request. Check your API key and model.")
-  if (status === 429) return /transcription/i.test(message) ? t("The AI provider rate limit or usage quota was reached.") : t("The AI provider rate limit or usage quota was reached.")
+  if (status === 401 || status === 403) return t("The configured AI provider rejected the request. Check your API key and model.")
+  if (status === 429) return t("The AI provider rate limit or usage quota was reached.")
   if (status === 402) return t("The AI provider reports insufficient balance or credits.")
   if (status && status >= 500) return t("The configured AI provider is temporarily unavailable. Try again shortly.")
   if (/ENOTFOUND|ECONNREFUSED|ETIMEDOUT|fetch failed|network|Connection error/i.test(message)) return t("Cannot reach the configured AI provider. Check your internet connection.")
   return message
 }
 
-interface RelayError {
-  code: string
-  message: string
-  plan?: string | null
-  limit?: number
-  hours?: number
-}
-
-/** The relay's limit and sign-in errors in the interface language (its own English words otherwise). */
-function relayMessage(e: RelayError): string {
-  const upgrade =
-    e.plan === "free"
-      ? ` ${t("Upgrade for more.")}`
-      : e.plan === "lite"
-        ? ` ${t("Upgrade to Pro for more.")}`
-        : e.plan === "pro"
-        ? ` ${t("Upgrade to Unlimited for more.")}`
-        : e.plan === "guest"
-          ? ` ${t("Update Meetingly and sign in to keep going.")}`
-          : ""
-  const n = e.limit ?? 0
-  switch (e.code) {
-    case "account_required":
-      return t("Create a free Meetingly account to use AI answers: click Sign up free at the bottom of the panel.")
-    case "account_unavailable":
-      return t("The account service is unavailable. Try again in a minute.")
-    case "answers_limit":
-      if (e.plan === "unlimited") return t("You've reached today's fair-use limit of answers. It resets at midnight UTC.")
-      return (e.plan === "pro" || e.plan === "lite" ? t("You've used today's {n} answers.", { n }) : t("You've used today's {n} free answers.", { n })) + upgrade
-    case "listening_limit":
-      return t("Live suggestions and auto-answer are paused: today's {hours} hours are used up. Questions you ask still work.", { hours: e.hours ?? "" }) + upgrade
-    case "vision_limit":
-      return t("You've used today's {n} screen analyses.", { n }) + upgrade
-    case "reports_limit":
-      return t("You've used today's {n} meeting reports.", { n }) + upgrade
-    case "daily_limit":
-      return t("Today's usage limit is reached. It resets at midnight UTC.") + upgrade
-    case "busy":
-      return t("Another request is still running. Try again in a moment.")
-    case "rate_limit":
-      return t("Too many requests at once. Slow down a little.")
-    case "network_limit":
-      return t("Too many free answers from this network today. It resets at midnight UTC.")
-    default:
-      return e.message
-  }
-}
