@@ -11,7 +11,6 @@ import { getLanguage, type AudioSource, type LanguageCode, type PlanName, type S
 import type { ChatService } from "./services/chat"
 import type { CloudSync } from "./services/cloud"
 import { MeetingStore } from "./services/meetings"
-import type { ReportGenerator } from "./services/reports"
 import { RecordingSession } from "./services/session"
 import { SettingsStore } from "./services/settings"
 import type { WindowManager } from "./windows/WindowManager"
@@ -827,9 +826,7 @@ async function switchSmoke(model: AsrModel): Promise<Record<string, unknown> & {
     const session = new RecordingSession({
       settings,
       meetings: new MeetingStore(path.join(dir, "meetings.json")),
-      reports: { generate: async () => null } as unknown as ReportGenerator,
       asrModel: model,
-      cloudTranscription: () => false
     })
     settings.onChange(() => session.syncEngine())
     const heard: Record<"before" | "after", string[]> = { before: [], after: [] }
