@@ -6,6 +6,7 @@ import {
   AUTO_ANSWER_LABELS,
   LANGUAGES,
   OWN_KEY_PRESETS,
+  TRANSCRIPTION_ENGINE_LABELS,
   segmentLabel,
   type AnswerLength,
   type AudioSource,
@@ -16,6 +17,7 @@ import {
   type OwnKeyView,
   type PanelTab,
   type SettingsView,
+  type TranscriptionEngine,
 } from "@shared/types"
 import { t } from "@shared/i18n"
 import { api, shortcutLabel } from "@/lib/api"
@@ -630,6 +632,17 @@ function SettingsTab({ settings, update, autoAllowed }: {
     }
   }
 
+  const buildGuide = async () => {
+    setError(null)
+    setMessage(null)
+    try {
+      await api.invoke("panel:show", "answers")
+      await api.invoke("chat:send", "Build a practical interview preparation guide using only my saved interview brief and CV facts. Include: a concise role overview, a truthful 45-second self-introduction, my strongest matching experience, technical topics to review, 10 likely interview questions with grounded example answers, 4 STAR story outlines based on my real projects, useful questions to ask the interviewer, and any CV gaps I should be ready to explain. Do not invent employers, skills, metrics, dates, achievements or experience. Clearly label anything I still need to prepare.")
+    } catch (err) {
+      setError(invokeError(err))
+    }
+  }
+
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="scroll min-h-0 flex-1 divide-y divide-white/[0.06] px-2.5">
@@ -676,6 +689,9 @@ function SettingsTab({ settings, update, autoAllowed }: {
               {t("Remove CV profile")}
             </Button>
           )}
+          <Button size="sm" variant="primary" className="h-7 px-2.5 text-[11px]" onClick={() => void buildGuide()} disabled={!settings.ownKey || (!settings.cvSummary && !settings.interviewDetails.trim())}>
+            {t("Build interview prep guide")}
+          </Button>
         </div>
 
         <div className="space-y-2 py-2">
@@ -705,7 +721,12 @@ function SettingsTab({ settings, update, autoAllowed }: {
           <p className="text-[10px] text-white/35">{settings.deepgramKeyConfigured ? t("Deepgram is configured. New sessions use it when the Deepgram engine is selected.") : t("Without a Deepgram key, the app falls back to local speech recognition when its model is installed.")}</p>
         </div>
 
-        <SettingRow label={t("Meeting language")} hint={t("The language spoken in the meeting.")}>
+        <SettingRow label={t("Transcription engine")} hint={t("Deepgram uses your API key directly; local speech recognition runs without sending audio online.")}>
+          <Select value={settings.transcriptionEngine} onChange={(e) => void update({ transcriptionEngine: e.target.value as TranscriptionEngine })} className={PICK} aria-label={t("Transcription engine")}>
+            {(Object.keys(TRANSCRIPTION_ENGINE_LABELS) as TranscriptionEngine[]).map((engine) => <option key={engine} value={engine}>{t(TRANSCRIPTION_ENGINE_LABELS[engine])}</option>)}
+          </Select>
+        </SettingRow>
+        {langMarker}
           <Select value={settings.audioLanguage} onChange={(e) => void update({ audioLanguage: e.target.value as LanguageCode })} className={PICK} aria-label={t("Meeting language")}>
             {LANGUAGES.map((l) => <option key={l.code} value={l.code}>{l.name}</option>)}
           </Select>
