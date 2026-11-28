@@ -4,7 +4,7 @@ import { DEFAULT_SHORTCUTS } from "@shared/types"
 import { t } from "@shared/i18n"
 import { api, shortcutLabel } from "@/lib/api"
 import { useElapsed, useEvent, useFitWindow, useSessionState, useSettings, useWindowsState } from "@/lib/hooks"
-import type { PanelTab, UpdateState } from "@shared/types"
+import type { PanelTab } from "@shared/types"
 import { Button } from "@/components/ui/button"
 import { Dot } from "@/components/ui/badge"
 import { cn } from "@/lib/utils"
@@ -18,14 +18,6 @@ export function MainWindow() {
   const KEYS = settings?.shortcuts ?? DEFAULT_SHORTCUTS
   const elapsed = useElapsed(session.startedAt)
   const [error, setError] = useState<string | null>(null)
-  const [update, setUpdate] = useState<UpdateState | null>(null)
-  useEvent("update:state", setUpdate)
-  const updateNotice =
-    update?.status === "installing"
-      ? t("Updating Meetingly Mike to {version}…", { version: update.version ?? "" })
-      : update?.status === "needs-move"
-        ? t("Move Meetingly Mike to the Applications folder to get updates.")
-        : null
 
   const run = async (action: () => Promise<unknown>) => {
     try {
@@ -126,8 +118,8 @@ export function MainWindow() {
         </Button>
         <Grip />
       </div>
-      {(error || session.notice || updateNotice) && (
-        <div className="mt-1 max-w-[520px] truncate rounded-md bg-black/80 px-3 py-1 text-xs text-amber-200">{error ?? session.notice ?? updateNotice}</div>
+      {(error || session.notice) && (
+        <div className="mt-1 max-w-[520px] truncate rounded-md bg-black/80 px-3 py-1 text-xs text-amber-200">{error ?? session.notice}</div>
       )}
     </div>
   )
