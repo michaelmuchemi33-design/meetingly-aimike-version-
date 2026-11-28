@@ -668,7 +668,6 @@ async function ollamaShot(run: (js: string) => Promise<unknown>, settings: Setti
   try {
     settings.update({ ownKey: null })
     windows.send("chat", "chat:cleared", undefined)
-    windows.send("chat", "plan:state", { status: "signed-out" })
     await sleep(500)
     openOwnKeyForm(windows)
     await sleep(600)
