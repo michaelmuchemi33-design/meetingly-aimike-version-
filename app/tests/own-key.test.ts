@@ -132,6 +132,15 @@ describe("OwnKeyService", () => {
   })
 })
 
+describe("Llm without an own key", () => {
+  it("refuses to fall back to the Meetingly relay", async () => {
+    const settings = store()
+    const llm = new Llm(settings, "http://127.0.0.1:1", box)
+    await expect(llm.chat([{ role: "user", content: "hello" }])).rejects.toThrow(/OpenRouter API key/)
+    expect(seen).toHaveLength(0)
+  })
+})
+
 describe("Llm with an own key", () => {
   it("sends requests straight to the endpoint with the user's key and model, without relay headers", async () => {
     const settings = store()
