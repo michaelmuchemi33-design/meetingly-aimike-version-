@@ -8,7 +8,6 @@ import { ChatService } from "./services/chat"
 import { CloudSync } from "./services/cloud"
 import { Llm } from "./services/llm"
 import { MeetingStore } from "./services/meetings"
-import { ReportGenerator } from "./services/reports"
 import { RecordingSession } from "./services/session"
 import { deepgramSpeak } from "./services/deepgram"
 import { AsrModel } from "./services/asrModel"
@@ -16,7 +15,6 @@ import { RefineModels } from "./services/refine"
 import { SettingsStore } from "./services/settings"
 import { TranscriptAutosave } from "./services/transcriptFiles"
 import { setLocale } from "../shared/i18n"
-import { autoAnswerAllowed } from "../shared/types"
 import { SuggestionService } from "./services/suggestions"
 import { PlanService } from "./services/plan"
 import { OwnKeyService } from "./services/ownKey"
@@ -25,7 +23,6 @@ import { ShortcutManager } from "./shortcuts"
 import { createTray } from "./tray"
 import { WindowManager } from "./windows/WindowManager"
 import { runRefineSmoke, runSmokeTest } from "./smoke"
-import { startAutoUpdates } from "./updater"
 
 // Smoke runs use their own profile so they neither collide with a running install
 // (single-instance lock) nor touch its settings and meetings.
@@ -58,12 +55,11 @@ function bootstrap(): void {
   const box = keychainBox(safeStorage)
   const llm = new Llm(settings, undefined, box)
   const meetings = new MeetingStore(path.join(userData, "meetings.json"))
-  const reports = new ReportGenerator({ llm, meetings, settings })
   const modelDir = process.env.MEETINGLY_MODEL_DIR || path.join(userData, "models")
   const asrModel = new AsrModel(modelDir)
   // The second pass: a more accurate model writes each finished utterance again (refine.ts).
   const refineModels = new RefineModels(modelDir)
-  // Cloud transcription is part of Unlimited; every other plan transcribes on this computer.
+  // Speech recognition uses the locally configured Deepgram key or the on-device fallback.
   // Each session is also a .txt in Documents/Meetingly (a temp folder for smoke runs): readable without an account.
   const transcriptDir = process.env.IGPT_SMOKE ? path.join(userData, "transcripts") : path.join(app.getPath("documents"), "Meetingly")
   let lastTranscript: string | null = null
@@ -80,7 +76,6 @@ function bootstrap(): void {
   const session = new RecordingSession({
     settings,
     meetings,
-    reports,
     asrModel,
     refine: (language) => refineModels.forLanguage(language),
     getDeepgramKey: () => { const stored = settings.get().deepgramKey; return stored ? box.decrypt(stored) : "" },
@@ -178,7 +173,7 @@ function bootstrap(): void {
       settings.update({ cvSummary: summary, cvFileName: filename })
       return settings.view()
     }
-    registerIpc({ settings, windows, session, chat, suggestions, meetings, reports, logger, cloud, plan, ownKey, transcripts, saveDeepgramKey, speak, importCv })
+    registerIpc({ settings, windows, session, chat, suggestions, meetings, logger, cloud, plan, ownKey, transcripts, saveDeepgramKey, speak, importCv })
     instrument({ logger, settings, session, chat, windows })
     applySettings()
     settings.onChange(applySettings)
@@ -193,18 +188,11 @@ function bootstrap(): void {
       ownKey: () => openOwnKeyForm(windows)
     })
     shortcuts.register()
-    if (!process.env.IGPT_SMOKE) {
-      startAutoUpdates({
-        logger,
-        isBusy: () => session.state().status !== "idle",
-        onState: (state) => windows.broadcast("update:state", state)
-      })
-    }
-    // The meeting language's second-pass model comes after the live one (which the first Listen needs), and again
+    // This personal build does not contact a hosted update service. Install new builds from this repository.\n    // The meeting language's second-pass model comes after the live one (which the first Listen needs), and again
     // whenever the meeting language changes.
     const prefetchRefine = () => {
       const s = settings.get()
-      // Cloud transcription is Unlimited only: on any other plan the session runs on this computer anyway.
+      // Use on-device ASR unless Deepgram is selected and its API key is configured.
       const onDevice = s.transcriptionEngine === "local" || !s.deepgramKey
       if (onDevice && asrModel.isReady() && !process.env.IGPT_SMOKE) refineModels.prefetch(s.audioLanguage)
     }
@@ -254,8 +242,7 @@ function bootstrap(): void {
   app.on("will-quit", () => {
     logger.info("app", "quitting")
     shortcuts.unregister()
-    // Quitting mid-session saves it like Finish: the meeting and its .txt now, the report on the next start
-    // (reports.resumeUnfinished). Smoke runs end with a quit and must leave nothing behind.
+    // Quitting mid-session saves the transcript locally. Smoke runs end with a quit and must leave nothing behind.
     if (process.env.IGPT_SMOKE) session.cancel()
     else void session.finish()
   })
