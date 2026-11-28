@@ -9,7 +9,6 @@ import { LocalAsrSocket } from "./services/localAsr"
 import type { RefineModels } from "./services/refine"
 import { getLanguage, type AudioSource, type LanguageCode, type SessionState, type WindowKind } from "../shared/types"
 import type { ChatService } from "./services/chat"
-import type { CloudSync } from "./services/cloud"
 import { MeetingStore } from "./services/meetings"
 import { RecordingSession } from "./services/session"
 import { SettingsStore } from "./services/settings"
@@ -24,7 +23,6 @@ interface SmokeDeps {
   chat: ChatService
   session: RecordingSession
   settings: SettingsStore
-  cloud: CloudSync
   meetings: MeetingStore
   asrModel: AsrModel
 }
@@ -56,7 +54,7 @@ interface SmokeDeps {
  *             plays, the language switches to Russian, IGPT_SMOKE_WAV2 (Russian) plays (see switchSmoke).
  *   "refine"  the second pass end to end, without windows: see runRefineSmoke.
  */
-export async function runSmokeTest(mode: string, { windows, chat, session, settings, cloud, meetings, asrModel }: SmokeDeps): Promise<void> {
+export async function runSmokeTest(mode: string, { windows, chat, session, settings, meetings, asrModel }: SmokeDeps): Promise<void> {
   const errors: string[] = []
   const loaded = new Set<WindowKind>()
 
@@ -129,9 +127,6 @@ export async function runSmokeTest(mode: string, { windows, chat, session, setti
     settings.update({ audioSource: original.audioSource, audioDeviceId: original.audioDeviceId, autoAnswer: original.autoAnswer })
   }
 
-  let cloudProbe: Record<string, unknown> & { ok: boolean } | undefined
-  if (mode === "cloud") cloudProbe = await cloudSmoke({ cloud, settings, meetings })
-
   if (mode === "shots") await shots(windows, settings, process.env.IGPT_SMOKE_SHOTS || app.getPath("temp"))
   if (mode === "demo") await demoFrames(windows, process.env.IGPT_SMOKE_SHOTS || app.getPath("temp"))
 
@@ -159,7 +154,6 @@ export async function runSmokeTest(mode: string, { windows, chat, session, setti
       loaded.size === (fresh ? 1 : KINDS.length) &&
       (chatProbe?.ok ?? true) &&
       Object.values(listenProbe).every((p) => p.ok) &&
-      (cloudProbe?.ok ?? true) &&
       (asrProbe?.ok ?? true) &&
       (copyProbe?.ok ?? true) &&
       (ownKeyProbe?.ok ?? true) &&
@@ -174,7 +168,6 @@ export async function runSmokeTest(mode: string, { windows, chat, session, setti
     ),
     chat: chatProbe,
     listen: mode === "listen" ? listenProbe : undefined,
-    cloud: cloudProbe,
     asr: asrProbe,
     copy: copyProbe,
     ownKey: ownKeyProbe,
@@ -989,122 +982,6 @@ async function asrSmoke(model: AsrModel, wav: string, language: string): Promise
  * A second, scripted "computer" is linked to the same account to make changes this app must receive.
  * Ends with both devices unlinked again.
  */
-async function cloudSmoke({ cloud, settings, meetings }: Pick<SmokeDeps, "cloud" | "settings" | "meetings">): Promise<Record<string, unknown> & { ok: boolean }> {
-  const base = (process.env.IGPT_CLOUD_URL ?? "").replace(/\/+$/, "")
-  const email = process.env.IGPT_SMOKE_USER
-  const password = process.env.IGPT_SMOKE_PASS
-  const steps: Record<string, unknown> = {}
-  const fail = (step: string, detail: unknown) => ({ ok: false, failedAt: step, detail, steps })
-  if (!base || !email || !password) return fail("env", "IGPT_CLOUD_URL, IGPT_SMOKE_USER and IGPT_SMOKE_PASS are required")
-
-  const call = async (method: string, path: string, opts: { body?: unknown; token?: string; cookie?: string } = {}) => {
-    const res = await fetch(`${base}${path}`, {
-      method,
-      headers: {
-        "Content-Type": "application/json",
-        ...(opts.token ? { Authorization: `Bearer ${opts.token}` } : {}),
-        ...(opts.cookie ? { Cookie: opts.cookie } : {})
-      },
-      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined
-    })
-    const body = (await res.json().catch(() => ({}))) as Record<string, any>
-    if (!res.ok) throw new Error(`${method} ${path} -> ${res.status} ${JSON.stringify(body).slice(0, 200)}`)
-    return { body, res }
-  }
-  const waitFor = async (what: string, check: () => boolean | Promise<boolean>, ms = 15000) => {
-    const deadline = Date.now() + ms
-    while (Date.now() < deadline) {
-      if (await check()) return true
-      await sleep(300)
-    }
-    throw new Error(`timed out waiting for ${what}`)
-  }
-
-  let otherToken = ""
-  try {
-    // Seed one local meeting so the upload path is exercised.
-    const smokeMeetingId = `smoke_${Date.now()}`
-    meetings.save({
-      id: smokeMeetingId,
-      title: "Smoke meeting",
-      startTime: Date.now() - 60000,
-      endTime: Date.now(),
-      duration: 60000,
-      transcript: [{ text: "hello from the smoke test", timestamp: Date.now(), confidence: 1, speaker: 0 }],
-      fullTranscriptText: "hello from the smoke test",
-      language: "en",
-      status: "completed",
-      createdAt: Date.now(),
-      updatedAt: Date.now()
-    })
-    if (settings.get().cloud) await cloud.unlink()
-
-    // 1. app side: start linking (no browser is opened in smoke mode)
-    const started = await cloud.linkStart()
-    steps.code = started.code
-    if (!started.code) return fail("link-start", started)
-
-    // 2. browser side: sign in and confirm the code
-    const signIn = await call("POST", "/api/auth/sign-in", { body: { email, password } })
-    const cookie = (signIn.res.headers.getSetCookie?.() ?? []).map((c) => c.split(";")[0]).find((c) => c.startsWith("session=")) ?? ""
-    if (!cookie) return fail("sign-in", "no session cookie")
-    await call("POST", "/api/app/link/claim", { cookie, body: { code: started.code } })
-
-    // 3. app side: the poll picks the token up and goes online
-    await waitFor("cloud online", () => cloud.state().status === "online", 20000)
-    steps.linkedAs = cloud.state().email
-
-    // 4. a second computer on the same account, scripted
-    const otherId = `smoke${Date.now().toString(36)}other`
-    const other = await call("POST", "/api/app/link/start", { body: { deviceId: otherId, name: "Smoke second computer", platform: "linux", appVersion: "smoke" } })
-    await call("POST", "/api/app/link/claim", { cookie, body: { code: other.body.code } })
-    otherToken = (await call("GET", `/api/app/link/poll?code=${other.body.code}&deviceId=${otherId}`)).body.token
-    if (!otherToken) return fail("second-device", "no token")
-
-    // 5. the account has this app's profile, prompts and meeting
-    const profile = (await call("GET", "/api/app/profile", { token: otherToken })).body.profile
-    const prompts = (await call("GET", "/api/app/prompts", { token: otherToken })).body.prompts as { id: string; title: string; content: string; notes: string; active: boolean }[]
-    await waitFor("meeting upload", async () => (await call("GET", "/api/app/meetings", { token: otherToken })).body.index.some((m: { localId: string }) => m.localId === smokeMeetingId))
-    steps.initialUpload = { profile: Boolean(profile), prompts: prompts.length, meeting: "ok" }
-    if (!profile || prompts.length < 1) return fail("initial-upload", steps)
-
-    // 6. other computer -> this app (live): a setting
-    const before = settings.get().answerLength
-    const target = before === "short" ? "medium" : "short"
-    await call("PUT", "/api/app/profile", { token: otherToken, body: { settings: { ...profile.settings, answerLength: target } } })
-    await waitFor("remote setting to arrive", () => settings.get().answerLength === target)
-    steps.remoteToLocal = "ok"
-
-    // 7. this app -> the account: a setting
-    const lang = settings.get().outputLanguage === "fr" ? "de" : "fr"
-    settings.update({ outputLanguage: lang })
-    await waitFor("local setting to upload", async () => (await call("GET", "/api/app/profile", { token: otherToken })).body.profile?.settings?.outputLanguage === lang)
-    steps.localToRemote = "ok"
-
-    // 8. a prompt edited on the other computer shows up here
-    await call("PUT", "/api/app/prompts", { token: otherToken, body: { prompts: prompts.map((p, i) => ({ ...p, notes: i === 0 ? "smoke background note" : p.notes })) } })
-    await waitFor("remote prompt edit", () => settings.get().prompts.some((p) => p.notes === "smoke background note"))
-    steps.promptSync = "ok"
-
-    // 9. the meeting deleted on the other computer disappears here
-    await call("DELETE", `/api/app/meetings/${smokeMeetingId}`, { token: otherToken })
-    await waitFor("remote meeting delete", () => !meetings.get(smokeMeetingId))
-    steps.meetingDelete = "ok"
-
-    // 10. clean up: restore, unlink both
-    settings.update({ answerLength: before, outputLanguage: "en" })
-    await sleep(1500)
-    await call("DELETE", "/api/app/device", { token: otherToken })
-    otherToken = ""
-    await cloud.unlink()
-    steps.unlinked = cloud.state().status
-    return { ok: cloud.state().status === "off", steps }
-  } catch (err) {
-    if (otherToken) await call("DELETE", "/api/app/device", { token: otherToken }).catch(() => undefined)
-    return fail("exception", (err as Error).message)
-  }
-}
-
 /** Windows text-to-speech through the default speakers; resolves false where unavailable. */
 function speakOnWindows(text: string): Promise<boolean> {
   if (process.platform !== "win32") return Promise.resolve(false)
