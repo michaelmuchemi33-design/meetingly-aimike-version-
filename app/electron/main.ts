@@ -58,8 +58,8 @@ function bootstrap(): void {
   // The second pass: a more accurate model writes each finished utterance again (refine.ts).
   const refineModels = new RefineModels(modelDir)
   // Speech recognition uses the locally configured Deepgram key or the on-device fallback.
-  // Each session is also a .txt in Documents/Meetingly (a temp folder for smoke runs): readable without an account.
-  const transcriptDir = process.env.IGPT_SMOKE ? path.join(userData, "transcripts") : path.join(app.getPath("documents"), "Meetingly")
+  // Each session is also a .txt in Documents/Meetingly Mike (a temp folder for smoke runs): readable without an account.
+  const transcriptDir = process.env.IGPT_SMOKE ? path.join(userData, "transcripts") : path.join(app.getPath("documents"), "Meetingly Mike")
   let lastTranscript: string | null = null
   // While listening, the transcript so far is saved every minute into the file Finish completes.
   const autosave = new TranscriptAutosave(transcriptDir, () => session.draft())
