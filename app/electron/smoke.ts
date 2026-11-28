@@ -30,7 +30,7 @@ interface SmokeDeps {
 /**
  * Self checks driven by the IGPT_SMOKE env var:
  *   "1"       open every window, collect renderer errors, print a JSON report, exit.
- *   "chat"    same, plus one real chat round-trip through the relay.
+ *   "chat"    same, plus one real chat round-trip through the configured provider.
  *   "listen"  same, plus a real listening session with the microphone and with
  *             system audio: the transcription socket must open and the renderer
  *             must keep the session in "recording" (capture errors pause it).
