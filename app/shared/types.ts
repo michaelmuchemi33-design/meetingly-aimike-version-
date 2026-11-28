@@ -118,7 +118,6 @@ export type ShortcutAction =
   | "listen"
   | "chat"
   | "screenshot"
-  | "dashboard"
   | "moveLeft"
   | "moveRight"
   | "moveUp"
@@ -129,7 +128,7 @@ export type Shortcuts = Record<ShortcutAction, string>
 /**
  * Plain Ctrl/Cmd chords where they're free (owner's decision). Global shortcuts take the key from every
  * other app while Meetingly runs, so Toggle chat is Ctrl+Shift+C rather than Ctrl+C (which must keep
- * copying everywhere); Ctrl+arrows no longer jump by word elsewhere. Users rebind them on the web dashboard.
+ * copying everywhere); Ctrl+arrows no longer jump by word elsewhere. Users change them in the local app settings.
  */
 export const DEFAULT_SHORTCUTS: Shortcuts = {
   showToolbar: "CommandOrControl+Space",
@@ -137,7 +136,6 @@ export const DEFAULT_SHORTCUTS: Shortcuts = {
   listen: "CommandOrControl+L",
   chat: "CommandOrControl+Shift+C",
   screenshot: "CommandOrControl+Enter",
-  dashboard: "CommandOrControl+D",
   moveLeft: "CommandOrControl+Left",
   moveRight: "CommandOrControl+Right",
   moveUp: "CommandOrControl+Up",
@@ -151,7 +149,6 @@ export const LEGACY_DEFAULT_SHORTCUTS: Shortcuts = {
   listen: "CommandOrControl+Alt+L",
   chat: "CommandOrControl+Alt+C",
   screenshot: "CommandOrControl+Alt+Enter",
-  dashboard: "CommandOrControl+Alt+D",
   moveLeft: "CommandOrControl+Alt+Left",
   moveRight: "CommandOrControl+Alt+Right",
   moveUp: "CommandOrControl+Alt+Up",
@@ -169,7 +166,6 @@ export const SHORTCUT_LABELS: Record<ShortcutAction, string> = {
   listen: "Start / pause / resume listening",
   chat: "Toggle chat",
   screenshot: "Analyze the screen in chat",
-  dashboard: "Open the web dashboard",
   moveLeft: "Move toolbar left",
   moveRight: "Move toolbar right",
   moveUp: "Move toolbar up",
@@ -177,7 +173,7 @@ export const SHORTCUT_LABELS: Record<ShortcutAction, string> = {
 }
 
 export interface Settings {
-  /** Random id created on first run; identifies this install to the relay for quotas. */
+  /** Random local install identifier retained for compatibility with existing settings. */
   deviceId: string
   outputLanguage: LanguageCode
   audioLanguage: LanguageCode
@@ -299,13 +295,13 @@ export const DEFAULT_SETTINGS: Settings = {
   audioSource: "both",
   transcriptionEngine: "cloud",
   audioDeviceId: "",
-  // Off until the user turns it on; it needs Pro or Unlimited, or the user's own key (autoAnswerAllowed).
+  // Off until the user turns it on; it requires the user's own AI provider key.
   autoAnswer: "off",
   answerLength: "auto",
   // Off until turned on (the button left of the panel's close button), so a session can be a plain transcript.
   suggestions: false,
   keepMeetingsLocal: true,
-  stealth: true,
+  stealth: false,
   autoLaunch: false,
   prompts: [DEFAULT_PROMPT],
   activePromptId: DEFAULT_PROMPT.id,
