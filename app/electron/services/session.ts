@@ -20,7 +20,7 @@ import { t } from "../../shared/i18n"
 interface Deps {
   settings: SettingsStore
   meetings: MeetingStore
-  /** Optional on-device transcription model used when local ASR is selected or Deepgram credentials are absent. */
+  /** Optional on-device transcription model used when local ASR is explicitly selected. */
   asrModel?: AsrModel
   /** Returns the decrypted Deepgram API key from secure local storage. */
   getDeepgramKey?: () => string
