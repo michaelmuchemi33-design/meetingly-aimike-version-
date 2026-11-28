@@ -3,7 +3,7 @@ import { Camera, Captions, Check, EyeOff, MessageSquare, Mic, Pause, Play, Power
 import { DEFAULT_SHORTCUTS } from "@shared/types"
 import { t } from "@shared/i18n"
 import { api, shortcutLabel } from "@/lib/api"
-import { useElapsed, useEvent, useFitWindow, useSessionState, useSettings, useWindowsState } from "@/lib/hooks"
+import { useElapsed, useFitWindow, useSessionState, useSettings, useWindowsState } from "@/lib/hooks"
 import type { PanelTab } from "@shared/types"
 import { Button } from "@/components/ui/button"
 import { Dot } from "@/components/ui/badge"
