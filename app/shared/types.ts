@@ -92,7 +92,7 @@ export const ANSWER_FORMAT =
 export const ANSWER_LENGTHS: Record<AnswerLength, { label: string; instruction: string }> = {
   short: {
     label: "Short",
-    instruction: "Keep the direct answer and 2 to 3 key points only. Stop when the question is answered."
+    instruction: "Keep the direct answer and 2 to 3 key points only. Stop after the catch points."
   },
   medium: {
     label: "Medium",
