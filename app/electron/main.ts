@@ -56,7 +56,7 @@ function bootstrap(): void {
   const asrModel = new AsrModel(modelDir)
   // The second pass: a more accurate model writes each finished utterance again (refine.ts).
   const refineModels = new RefineModels(modelDir)
-  // Speech recognition uses the locally configured Deepgram key or the on-device fallback.
+  // Transcription uses the selected engine: direct Deepgram or on-device ASR.
   // Each session is also a .txt in Documents/Meetingly Mike (a temp folder for smoke runs): readable without an account.
   const transcriptDir = process.env.IGPT_SMOKE ? path.join(userData, "transcripts") : path.join(app.getPath("documents"), "Meetingly Mike")
   let lastTranscript: string | null = null
@@ -66,7 +66,7 @@ function bootstrap(): void {
     fs.mkdirSync(transcriptDir, { recursive: true })
     void shell.openPath(transcriptDir)
   }
-  // After Finish without an account: the file manager opens with the new .txt selected.
+  // After Finish: the file manager opens with the new local .txt selected.
   const transcripts = {
     reveal: () => (lastTranscript && fs.existsSync(lastTranscript) ? shell.showItemInFolder(lastTranscript) : openTranscripts())
   }
@@ -176,7 +176,7 @@ function bootstrap(): void {
     // whenever the meeting language changes.
     const prefetchRefine = () => {
       const s = settings.get()
-      // Use on-device ASR unless Deepgram is selected and its API key is configured.
+      // Only preload the on-device ASR model when that engine is selected.
       const onDevice = s.transcriptionEngine === "local"
       if (onDevice && asrModel.isReady() && !process.env.IGPT_SMOKE) refineModels.prefetch(s.audioLanguage)
     }
