@@ -1,5 +1,4 @@
 import { EventEmitter } from "node:events"
-import { relayIdentity } from "./relayAuth"
 import {
   getLanguage,
   segmentLabel,
@@ -25,8 +24,8 @@ interface Deps {
   reports: ReportGenerator
   /** The on-device model; without it the session always uses the cloud. */
   asrModel?: AsrModel
-  /** Whether the account's plan includes cloud transcription (Unlimited); otherwise the setting is ignored. */
-  cloudTranscription?: () => boolean
+  /** Returns the decrypted Deepgram API key from secure local storage. */
+  getDeepgramKey?: () => string
   /** The second pass for a meeting language, when its model is on disk (refine.ts); on-device sessions only. */
   refine?: (language: LanguageCode) => RefineOptions | null
   /** Injectable for tests. */
@@ -245,7 +244,7 @@ export class RecordingSession extends EventEmitter {
       ? this.deps.createSocket(deviceId, language.deepgram)
       : local
         ? new LocalAsrSocket({ language: language.asr, model: this.deps.asrModel!, refine: this.deps.refine?.(language.code) ?? null })
-        : new DeepgramSocket({ deviceId, language: language.deepgram, headers: relayIdentity(this.deps.settings) })
+        : new DeepgramSocket({ apiKey: this.deps.getDeepgramKey?.() ?? "", language: language.deepgram })
     this.socket = socket
     this.engineKey = key
     this.opening = true
