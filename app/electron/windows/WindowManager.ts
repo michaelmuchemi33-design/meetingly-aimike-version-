@@ -304,6 +304,13 @@ export class WindowManager extends EventEmitter {
     win.setMenuBarVisibility(false)
     this.emit("created", kind, win.webContents)
     this.applyStealth(win)
+    // Reassert the visible topmost level after the OS shows or activates the window.
+    // This is normal desktop pinning; content protection remains disabled for screen sharing.
+    const keepOnTop = () => {
+      if (!win.isDestroyed() && !spec.decorated) win.setAlwaysOnTop(true, "screen-saver")
+    }
+    win.on("show", keepOnTop)
+    win.on("focus", keepOnTop)
     // Never navigate away or open popups from the renderer.
     win.webContents.setWindowOpenHandler(() => ({ action: "deny" }))
     win.webContents.on("will-navigate", (e) => e.preventDefault())
@@ -337,6 +344,7 @@ export class WindowManager extends EventEmitter {
       const pos = this.positionFor(kind)
       win.setPosition(pos.x, pos.y)
     }
+    if (!WINDOW_SPECS[kind].decorated) win.setAlwaysOnTop(true, "screen-saver")
     showWindow(win, kind)
     if (kind !== "main") this.layoutChildren()
     this.emitState()

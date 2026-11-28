@@ -62,6 +62,13 @@ describe("composeSystemPrompt", () => {
     const out = composeSystemPrompt(DEFAULT_PROMPT, { answerLength: "auto" }, "L")
     expect(out).not.toContain("Background about the user")
   })
+
+  it("uses detailed, practical answers by default", () => {
+    const out = composeSystemPrompt(DEFAULT_PROMPT, { answerLength: "auto" }, "L")
+    expect(out).toContain("complete, well-explained answer")
+    expect(out).toContain("reasoning")
+    expect(out).toContain("concrete example")
+  })
 })
 
 describe("gateDecision", () => {

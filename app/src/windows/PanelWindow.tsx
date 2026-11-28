@@ -903,7 +903,18 @@ function SettingsTab({ settings, update, autoAllowed }: {
     setMessage(null)
     try {
       await api.invoke("panel:show", "answers")
-      await api.invoke("chat:send", "Build a practical interview preparation guide using only my saved interview brief and CV facts. Include: a concise role overview, a truthful 45-second self-introduction, my strongest matching experience, technical topics to review, 10 likely interview questions with grounded example answers, 4 STAR story outlines based on my real projects, useful questions to ask the interviewer, and any CV gaps I should be ready to explain. Do not invent employers, skills, metrics, dates, achievements or experience. Clearly label anything I still need to prepare.")
+      await api.invoke("chat:send", "Build a detailed, practical interview preparation pack using only my saved role brief and CV facts. Include: (1) a concise explanation of the company's likely goals and the role's purpose, based only on supplied information; (2) the 8 most important responsibilities and required competencies; (3) a truthful 45-second and 90-second introduction; (4) an evidence map linking each key requirement to specific CV evidence, or marking it as a gap; (5) 12 likely technical, behavioural and situational questions with accurate, natural example answers; (6) 4 STAR story outlines from real supplied projects; (7) technical topics and concepts to revise; (8) smart questions to ask the interviewer; (9) likely follow-up questions; and (10) a focused final preparation checklist. Do not invent employers, skills, metrics, dates, achievements, products or experience. Clearly label assumptions and unknowns.")
+    } catch (err) {
+      setError(invokeError(err))
+    }
+  }
+
+  const buildScorecard = async () => {
+    setError(null)
+    setMessage(null)
+    try {
+      await api.invoke("panel:show", "answers")
+      await api.invoke("chat:send", "Create an interview role-fit scorecard from my saved job brief and CV. Make a table with: evaluation criterion, priority (must-have / important / helpful), exact evidence from my CV, confidence (strong / partial / not evidenced), and one preparation action. Then identify the top five strengths to demonstrate, the three most important gaps to prepare honestly, and five likely follow-up questions. Do not assign experience or numerical scores without evidence. Use the role brief as the reference point and keep this grounded in the actual role.")
     } catch (err) {
       setError(invokeError(err))
     }
@@ -922,7 +933,7 @@ function SettingsTab({ settings, update, autoAllowed }: {
             onChange={(e) => setInterviewDraft(e.target.value)}
             rows={5}
             maxLength={12000}
-            placeholder={t("Role: Software Developer… Company: … Interview focus: Python, APIs, teamwork…")}
+            placeholder={t("Role and level: … Company and product: … Job description: … Must-have skills: … Responsibilities: … Interview format: … Evaluation criteria: … My relevant experience: …")}
             className="min-h-[100px] w-full resize-y rounded-md border border-white/10 bg-black/25 px-2.5 py-2 text-[11.5px] leading-relaxed text-white placeholder:text-white/30 focus:border-white/30 focus:outline-none"
           />
           <div className="flex items-center gap-2">
@@ -955,9 +966,14 @@ function SettingsTab({ settings, update, autoAllowed }: {
               {t("Remove CV profile")}
             </Button>
           )}
-          <Button size="sm" variant="primary" className="h-7 px-2.5 text-[11px]" onClick={() => void buildGuide()} disabled={!settings.ownKey || (!settings.cvSummary && !settings.interviewDetails.trim())}>
-            {t("Build interview prep guide")}
-          </Button>
+          <div className="flex flex-wrap gap-1.5">
+            <Button size="sm" variant="primary" className="h-7 px-2.5 text-[11px]" onClick={() => void buildGuide()} disabled={!settings.ownKey || (!settings.cvSummary && !settings.interviewDetails.trim())}>
+              {t("Build detailed prep pack")}
+            </Button>
+            <Button size="sm" variant="secondary" className="h-7 px-2.5 text-[11px]" onClick={() => void buildScorecard()} disabled={!settings.ownKey || (!settings.cvSummary && !settings.interviewDetails.trim())}>
+              {t("Build role-fit scorecard")}
+            </Button>
+          </div>
         </div>
 
         <div className="space-y-2 py-2">

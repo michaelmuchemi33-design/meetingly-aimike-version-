@@ -85,22 +85,22 @@ export const AUTO_ANSWER_LABELS: Record<AutoAnswerMode, string> = {
 
 export type AnswerLength = "short" | "medium" | "auto"
 
-/** How every answer is laid out, whatever the prompt: readable at a glance while speaking. */
+/** Detailed answers that remain scannable in a live conversation. */
 export const ANSWER_FORMAT =
-  "Lay out every answer to be read at a glance while speaking: first the answer itself as one bold sentence, then 2 to 4 catch points as bullets the user can expand on out loud, each a fragment of 3 to 8 words, not a sentence. No headings."
+  "Start with one bold sentence that directly answers the question. Then give 3 to 5 useful bullets written as complete, short clauses or sentences (not cryptic fragments). Add a concrete example, explanation, implementation detail, trade-off or next step when it materially improves the answer. Use a short heading only for a longer multi-part answer. Stay natural and easy to say aloud; never pad the response."
 
 export const ANSWER_LENGTHS: Record<AnswerLength, { label: string; instruction: string }> = {
   short: {
     label: "Short",
-    instruction: "Stop after the catch points."
+    instruction: "Keep the direct answer and 2 to 3 key points only. Stop when the question is answered."
   },
   medium: {
     label: "Medium",
-    instruction: "After the catch points, add one short paragraph with the key details."
+    instruction: "Give the direct answer, 3 to 5 concrete points and one short example or reason when useful."
   },
   auto: {
-    label: "Automatic",
-    instruction: "Usually stop after the catch points; add code or a few steps after them only when the question needs it."
+    label: "Detailed (recommended)",
+    instruction: "Default to a complete, well-explained answer rather than a terse summary. Cover the reasoning and the most relevant practical details. For technical questions, include the approach, trade-offs and a concrete example or test; for behavioural questions, give a grounded example. Use enough depth to answer likely follow-ups, but do not repeat yourself."
   }
 }
 

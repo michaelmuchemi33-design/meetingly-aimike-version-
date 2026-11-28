@@ -241,10 +241,20 @@ export class ChatService extends EventEmitter {
     const settings = this.deps.settings.get()
     const base = composeSystemPrompt(this.deps.settings.activePrompt(), settings, this.deps.llm.languageInstruction())
     const profile = [
-      (settings.interviewDetails ?? "").trim() ? `INTERVIEW / ROLE BRIEF:\\n${(settings.interviewDetails ?? "").trim()}` : "",
-      (settings.cvSummary ?? "").trim() ? `USER CV PROFILE (facts from the imported CV; do not invent or exaggerate):\\n${(settings.cvSummary ?? "").trim()}` : ""
+      (settings.interviewDetails ?? "").trim() ? `INTERVIEW / ROLE BRIEF:\n${(settings.interviewDetails ?? "").trim()}` : "",
+      (settings.cvSummary ?? "").trim() ? `USER CV PROFILE (verified source facts; do not invent or exaggerate):\n${(settings.cvSummary ?? "").trim()}` : ""
     ].filter(Boolean)
-    return profile.length ? `${base}\\n\\nUse the following locally saved interview context when relevant. Ground personal-experience answers in these facts, and say when the CV does not support a claim:\\n\\n${profile.join("\\n\\n")} ` : base
+    const focus = [
+      "INTERVIEW FOCUS AND ANSWER QUALITY",
+      "Treat the saved role brief, job description, company context and stated evaluation criteria as the reference point. Keep each answer relevant to the role's actual responsibilities and required skills; do not drift into unrelated generic advice.",
+      "For each role-related answer, identify the competency being assessed, answer directly, then support it with the most relevant evidence from the supplied CV or conversation. Explain what the user personally did, the tools or decisions involved, and the outcome only when those facts are supplied.",
+      "For behavioural questions, use a natural STAR structure (situation, task, action, result) and keep the user's actions distinct from the team's actions. Never invent projects, employers, responsibilities, dates, metrics, customers or results.",
+      "For technical questions, explain the concept accurately, show a practical approach, mention important trade-offs, and give a concrete example, implementation detail or validation/test when useful. For system-design questions, cover requirements, architecture, data flow, failure modes, scale, security, observability and cost as relevant.",
+      "For situational questions, state any important assumption, outline a sensible sequence of actions, explain how success would be measured, and mention risks or escalation when appropriate.",
+      "Use the live transcript and earlier turns to understand follow-up questions and maintain the thread. Prefer the interviewer's latest specific question over older context. Ignore transcription noise; ask for clarification only when the missing detail changes the answer.",
+      "Speak in a confident but honest first person only when describing the user's own experience. When the CV or saved brief does not support a personal claim, say so plainly and offer a truthful way to frame adjacent experience. Do not pretend the user knows or has done something that is not evidenced."
+    ].join("\n")
+    return [base, focus, ...profile].filter(Boolean).join("\n\n")
   }
 
   private push(partial: Omit<ChatMessage, "id" | "timestamp"> & { id?: string }): ChatMessage {
