@@ -83,6 +83,9 @@ export class SettingsStore extends EventEmitter {
     const settings = this.get()
     return {
       ...settings,
+      // API credentials never leave the main process.
+      deepgramKey: undefined as never,
+      deepgramKeyConfigured: Boolean(settings.deepgramKey),
       // The device token never leaves the main process.
       cloud: settings.cloud ? { ...settings.cloud, token: "" } : null,
       // Nor does the API key.
@@ -164,6 +167,10 @@ export function normalize(s: Settings): Settings {
     outputLanguage: LANGUAGES.some((l) => l.code === s.outputLanguage) ? s.outputLanguage : "en",
     audioLanguage: LANGUAGES.some((l) => l.code === s.audioLanguage) ? s.audioLanguage : "en",
     transcriptionEngine: s.transcriptionEngine === "cloud" ? "cloud" : "local",
+    deepgramKey: typeof s.deepgramKey === "string" ? s.deepgramKey : "",
+    interviewDetails: typeof s.interviewDetails === "string" ? s.interviewDetails.slice(0, 12000) : "",
+    cvSummary: typeof s.cvSummary === "string" ? s.cvSummary.slice(0, 12000) : "",
+    cvFileName: typeof s.cvFileName === "string" ? s.cvFileName.slice(0, 240) : "",
     suggestions: s.suggestions !== false,
     keepMeetingsLocal: s.keepMeetingsLocal === true,
     autoLaunch: s.autoLaunch === true,
