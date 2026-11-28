@@ -5,7 +5,6 @@ import { openOwnKeyForm, registerIpc } from "./ipc"
 import { Logger, type LogLevel } from "./services/logger"
 import { captureScreen } from "./services/capture"
 import { ChatService } from "./services/chat"
-import { CloudSync } from "./services/cloud"
 import { Llm } from "./services/llm"
 import { MeetingStore } from "./services/meetings"
 import { RecordingSession } from "./services/session"
@@ -105,14 +104,6 @@ function bootstrap(): void {
     canAutoAnswer: () => Boolean(settings.get().ownKey)
   })
 
-  const cloud = new CloudSync({
-    settings,
-    meetings,
-    appVersion: app.getVersion(),
-    // Smoke runs must never pop a browser on the desktop.
-    openExternal: process.env.IGPT_SMOKE ? async () => {} : (url) => shell.openExternal(url),
-    cloudUrl: process.env.IGPT_CLOUD_URL || undefined
-  })
   const shortcuts = new ShortcutManager({ settings, windows, session, chat })
   const ownKey = new OwnKeyService({ settings, box })
 
@@ -221,7 +212,7 @@ function bootstrap(): void {
         )
       }, 2500)
     }
-    if (process.env.IGPT_SMOKE) void runSmokeTest(process.env.IGPT_SMOKE, { windows, chat, session, settings, cloud, meetings, asrModel })
+    if (process.env.IGPT_SMOKE) void runSmokeTest(process.env.IGPT_SMOKE, { windows, chat, session, settings, meetings, asrModel })
   })
 
   app.on("second-instance", () => windows.centerMain())
