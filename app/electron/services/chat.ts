@@ -117,6 +117,29 @@ export class ChatService extends EventEmitter {
     }
   }
 
+  /** Analyze a user-selected image or webcam photo; image bytes are not saved in chat history. */
+  async analyzeImage(base64Jpeg: string, prompt?: string): Promise<void> {
+    if (this.busy) throw new Error(t("Wait for the current answer to finish."));
+    const image = base64Jpeg.trim();
+    if (!image || image.length > 7 * 1024 * 1024 || !/^[A-Za-z0-9+/]+={0,2}$/.test(image)) {
+      throw new Error(t("Choose a valid JPEG image under 5 MB."));
+    }
+    this.supersedeProbe();
+    this.setBusy(true);
+    const question = prompt?.trim() || "Describe this image. Read any visible text and explain the important details.";
+    this.push({ role: "user", kind: "image", text: question });
+    try {
+      const { text } = await this.deps.llm.vision(image, question, this.systemPrompt());
+      this.push({ role: "assistant", kind: "screenshot", text: text || t("(no description)") });
+    } catch (err) {
+      this.push({ role: "assistant", kind: "error", text: errorText(err) });
+      throw err;
+    } finally {
+      this.setBusy(false);
+      this.drainSoon();
+    }
+  }
+
   /** Check queued utterances one at a time; pauses while a visible reply runs. */
   private async drain(): Promise<void> {
     if (this.draining) return

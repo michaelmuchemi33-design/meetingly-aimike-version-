@@ -198,6 +198,7 @@ function Answers({ listening, handsFree, autoAllowed }: { listening: boolean; ha
   const imageInputRef = useRef<HTMLInputElement>(null)
   const videoRef = useRef<HTMLVideoElement>(null)
   const voiceRecorderRef = useRef<MediaRecorder | null>(null)
+  const voiceHeldRef = useRef(false)
   const voiceStreamRef = useRef<MediaStream | null>(null)
   const voiceChunksRef = useRef<Blob[]>([])
   const voiceReplyNextRef = useRef(false)
@@ -311,6 +312,7 @@ function Answers({ listening, handsFree, autoAllowed }: { listening: boolean; ha
 
   const startVoice = async () => {
     if (busy || voiceRecording || voiceSending) return
+    voiceHeldRef.current = true
     setVoiceError(null)
     try {
       if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
@@ -319,6 +321,10 @@ function Answers({ listening, handsFree, autoAllowed }: { listening: boolean; ha
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
       })
+      if (!voiceHeldRef.current) {
+        stream.getTracks().forEach((track) => track.stop())
+        return
+      }
       voiceStreamRef.current = stream
       voiceChunksRef.current = []
       const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus") ? "audio/webm;codecs=opus"
@@ -362,6 +368,7 @@ function Answers({ listening, handsFree, autoAllowed }: { listening: boolean; ha
   }
 
   const stopVoice = () => {
+    voiceHeldRef.current = false
     const recorder = voiceRecorderRef.current
     if (recorder && recorder.state !== "inactive") recorder.stop()
   }
