@@ -151,7 +151,34 @@ function bootstrap(): void {
     }
     if (process.platform === "darwin") app.dock?.hide()
     installSystemAudioHandler()
-    registerIpc({ settings, windows, session, chat, suggestions, meetings, reports, logger, cloud, plan, ownKey, transcripts })
+    const saveDeepgramKey = (input: string) => {
+      const key = input.trim()
+      if (key && key.length < 16) throw new Error("That Deepgram API key looks too short.")
+      settings.update({ deepgramKey: key ? box.encrypt(key) : "" })
+      return settings.view()
+    }
+    const speak = (text: string) => {
+      const stored = settings.get().deepgramKey
+      return deepgramSpeak(text, stored ? box.decrypt(stored) : "")
+    }
+    const importCv = async () => {
+      const picked = await dialog.showOpenDialog({
+        title: "Import CV PDF",
+        properties: ["openFile"],
+        filters: [{ name: "PDF documents", extensions: ["pdf"] }]
+      })
+      if (picked.canceled || !picked.filePaths[0]) return settings.view()
+      const filePath = picked.filePaths[0]
+      const stat = fs.statSync(filePath)
+      if (stat.size <= 0 || stat.size > 15 * 1024 * 1024) throw new Error("Choose a non-empty CV PDF under 15 MB.")
+      const bytes = fs.readFileSync(filePath)
+      if (bytes.subarray(0, 5).toString("ascii") !== "%PDF-") throw new Error("The selected file is not a valid PDF.")
+      const filename = path.basename(filePath)
+      const summary = await llm.summarizeCvPdf(bytes.toString("base64"), filename)
+      settings.update({ cvSummary: summary, cvFileName: filename })
+      return settings.view()
+    }
+    registerIpc({ settings, windows, session, chat, suggestions, meetings, reports, logger, cloud, plan, ownKey, transcripts, saveDeepgramKey, speak, importCv })
     instrument({ logger, settings, session, chat, windows })
     applySettings()
     settings.onChange(applySettings)
