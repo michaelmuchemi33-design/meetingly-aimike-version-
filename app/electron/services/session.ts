@@ -157,13 +157,10 @@ export class RecordingSession extends EventEmitter {
     this.setStatus("idle")
 
     if (!meeting) return null
-    // Kept on this computer: no report (it would send the transcript to the AI) and never synced (cloud.ts).
-    const local = this.deps.settings.get().keepMeetingsLocal
-    const saved: Meeting = local ? { ...meeting, status: "completed", localOnly: true } : meeting
+    // This build is a one-session local workspace: transcripts stay on this device and no report is generated.
+    const saved: Meeting = { ...meeting, status: "completed", localOnly: true }
     this.deps.meetings.save(saved)
     this.deps.onFinished?.(saved)
-    // Report generation runs in the background; the meeting syncs to the web dashboard when it's done.
-    if (!local) void this.deps.reports.generate(saved.id).catch((err) => console.error("[session] report failed:", err))
     return saved
   }
 
