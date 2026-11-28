@@ -10,8 +10,6 @@ import type { ReportGenerator } from "../services/reports"
 import type { RecordingSession } from "../services/session"
 import type { SettingsStore } from "../services/settings"
 import type { SuggestionService } from "../services/suggestions"
-import { suggestionsVisible } from "../../shared/types"
-import { SUGGESTIONS_WIDTH } from "../windows/config"
 import type { WindowManager } from "../windows/WindowManager"
 import { rendererSettingsPatch, trustedFrame } from "./guard"
 
@@ -168,8 +166,8 @@ export function registerIpc(deps: IpcDeps): void {
   handle("interview:import-cv", () => importCv())
   handle("audio:speak", (_e, text) => speak(text))
 
-  /** The panel is wider while the suggestions rail shows (during a session, setting on). */
-  const fitPanel = () => windows.setPanelExtra(suggestionsVisible(settings.get(), session.state().status) ? SUGGESTIONS_WIDTH : 0)
+  /** No suggestions rail in the one-session build; keep the original panel width. */
+  const fitPanel = () => windows.setPanelExtra(0)
 
   // Push events from services to every window.
   session.on("state", (state) => {
@@ -183,9 +181,7 @@ export function registerIpc(deps: IpcDeps): void {
   session.on("utterance", (utterance) => {
     windows.broadcast("session:utterance", utterance)
     void chat.autoAnswer(utterance)
-    suggestions.onUtterance()
   })
-  suggestions.on("state", (state) => windows.broadcast("suggestions:state", state))
   chat.on("message", (message) => windows.broadcast("chat:message", message))
   // A hands-free answer is useless if the chat window is hidden.
   // Background: never un-hides the app on its own; the answer waits in chat until the user shows it.
@@ -195,25 +191,9 @@ export function registerIpc(deps: IpcDeps): void {
   chat.on("cleared", () => windows.broadcast("chat:cleared", undefined))
   meetings.on("changed", () => windows.broadcast("meetings:changed", undefined))
   meetings.on("changed-quiet", () => windows.broadcast("meetings:changed", undefined))
-  cloud.on("state", (state) => windows.broadcast("cloud:state", state))
-  plan.on("state", (state) => windows.broadcast("plan:state", state))
-  // Usage moves with every answer and every limit error; linking or unlinking changes the plan itself.
-  chat.on("message", (message) => {
-    if (message.role === "assistant") plan.refreshSoon()
-  })
-  const identity = (s: ReturnType<SettingsStore["get"]>) => `${s.cloud?.token ?? ""}|${s.ownKey ? "own" : ""}`
-  let lastIdentity = identity(settings.get())
-  settings.onChange((s) => {
-    if (identity(s) !== lastIdentity) {
-      lastIdentity = identity(s)
-      plan.refreshSoon(500)
-    }
-  })
   windows.on("state", (state) => windows.broadcast("windows:state", state))
   settings.onChange(() => {
     fitPanel()
-    // Turned on mid-session: start from what was said so far.
-    if (suggestionsVisible(settings.get(), session.state().status)) suggestions.onUtterance()
     windows.broadcast("settings:changed", settings.view())
     // Session state carries the audio source, so the recording window restarts
     // its capture when the source or device changes mid-session.
