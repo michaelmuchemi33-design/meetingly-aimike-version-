@@ -7,14 +7,13 @@ import type { AddressInfo } from "node:net"
 import type { AsrModel } from "./services/asrModel"
 import { LocalAsrSocket } from "./services/localAsr"
 import type { RefineModels } from "./services/refine"
-import { getLanguage, type AudioSource, type LanguageCode, type PlanName, type SessionState, type WindowKind } from "../shared/types"
+import { getLanguage, type AudioSource, type LanguageCode, type SessionState, type WindowKind } from "../shared/types"
 import type { ChatService } from "./services/chat"
 import type { CloudSync } from "./services/cloud"
 import { MeetingStore } from "./services/meetings"
 import { RecordingSession } from "./services/session"
 import { SettingsStore } from "./services/settings"
 import type { WindowManager } from "./windows/WindowManager"
-import { SUGGESTIONS_WIDTH } from "./windows/config"
 import { copySelection } from "./copy"
 import { openOwnKeyForm } from "./ipc"
 
@@ -281,27 +280,10 @@ async function shots(windows: WindowManager, settings: SmokeDeps["settings"], di
     { id: "s3", role: "user", kind: "auto", text: "How would you scale the database as traffic grows?", timestamp: now },
     { id: "s4", role: "assistant", kind: "auto", text: "**I'd scale it in stages: find the bottleneck, fix queries and indexes, then add read replicas and shard by key.**\n- Profile the load first\n- Indexes and query plans\n- Read replicas for reads\n- Shard by merchant ID", timestamp: now }
   ] as const
-  // A session in progress with the suggestions rail; "paused" shows it without starting audio capture.
-  windows.setPanelExtra(SUGGESTIONS_WIDTH)
+  // A paused session preview; it does not start audio capture.
   windows.showPanel("answers")
   await sleep(1500)
   windows.send("chat", "session:state", { status: "paused", startedAt: now, notice: null, connected: true, audioSource: "both", audioDeviceId: "" })
-  // IGPT_SMOKE_PLAN=pro: shots as a paying account, with auto-answer on (store and marketing pictures).
-  const shotPlan = process.env.IGPT_SMOKE_PLAN as PlanName | undefined
-  if (shotPlan) {
-    const usage = { answers: 12, vision: 1, listening: 20, reports: 0 }
-    windows.send("chat", "plan:state", { status: "ok", plan: shotPlan, used: usage, limits: { answers: 300, vision: 50, listening: 720, reports: 20 } })
-  }
-  windows.send("chat", "suggestions:state", {
-    topic: "Scaling the payments database",
-    items: [
-      { id: "q1", text: "What is database sharding and when is it needed?" },
-      { id: "q2", text: "How does replication differ from sharding?" },
-      { id: "q3", text: "How do you choose a shard key for a payments service?" },
-      { id: "q4", text: "What is consumer lag in Kafka and how do you monitor it?" }
-    ],
-    updating: false
-  })
   for (const m of sample) windows.send("chat", "chat:message", { ...m })
   await sleep(800)
   const save = async (name: string) => {
@@ -620,7 +602,6 @@ async function ownKeySmoke(windows: WindowManager, chat: ChatService, settings: 
     settings.update({ ownKey: null })
     windows.showPanel("answers")
     await sleep(500)
-    windows.send("chat", "plan:state", { status: "signed-out" })
     await sleep(500)
     await shot("1-signed-out")
     // Not offered on the signed-out bar any more: only the tray opens it.
@@ -717,7 +698,6 @@ async function demoFrames(windows: WindowManager, dir: string): Promise<void> {
     fs.writeFileSync(`${dir}/${file}`, (await panel().webContents.capturePage()).toPNG())
     frames.push({ file, ms })
   }
-  windows.setPanelExtra(SUGGESTIONS_WIDTH)
   windows.showPanel("answers")
   await sleep(1500)
   windows.send("chat", "chat:cleared", undefined)
@@ -726,21 +706,16 @@ async function demoFrames(windows: WindowManager, dir: string): Promise<void> {
   windows.send("main", "session:state", { status: "recording", startedAt: now - 754_000, notice: null, connected: true, audioSource: "both", audioDeviceId: "" })
   const scenes = [
     {
-      topic: "Scaling the payments database",
-      suggestions: ["How do you choose a shard key?", "Replication vs sharding: what's the difference?", "What would you do if latency doubled overnight?"],
       question: "How would you scale the database as traffic grows?",
       answer: "**I'd scale it in stages: find the bottleneck, fix queries and indexes, then add read replicas and shard by key.**\n- Profile the load first\n- Indexes and query plans\n- Read replicas for reads\n- Shard by merchant ID"
     },
     {
-      topic: "Scaling the payments database",
-      suggestions: ["How do you keep shards balanced?", "How would you migrate without downtime?", "What metrics would you alert on?"],
       question: "And what would you do first if latency doubled overnight?",
       answer: "**First I'd check what changed: deploys, traffic and slow queries, then roll back if a release lines up.**\n- Compare p95 before and after\n- Slow-query log and lock waits\n- Roll back, then dig in"
     }
   ]
   await grab(700)
   for (const [i, scene] of scenes.entries()) {
-    windows.send("chat", "suggestions:state", { topic: scene.topic, items: scene.suggestions.map((text, n) => ({ id: `q${i}${n}`, text })), updating: false })
     windows.send("chat", "chat:message", { id: `u${i}`, role: "user", kind: "auto", text: scene.question, timestamp: now })
     windows.send("chat", "chat:busy", true)
     await sleep(250)
