@@ -72,7 +72,7 @@ export type TranscriptionEngine = "local" | "cloud"
 
 export const TRANSCRIPTION_ENGINE_LABELS: Record<TranscriptionEngine, string> = {
   local: "On this computer (private, free)",
-  cloud: "Cloud (Unlimited plan)"
+  cloud: "Deepgram (your API key)"
 }
 
 export type AutoAnswerMode = "off" | "questions" | "always"
@@ -199,10 +199,17 @@ export interface Settings {
   prompts: Prompt[]
   activePromptId: string | null
   shortcuts: Shortcuts
-  /** Linked account for sync; null when the app runs standalone. */
+  /** Retained only for migration compatibility; this build never signs in or syncs. */
   cloud: import("./cloud").CloudAccount | null
-  /** The user's own OpenAI-compatible endpoint; when set, AI requests go there instead of the relay. Never synced. */
+  /** The user's own OpenAI-compatible endpoint; AI requests go directly to this endpoint. */
   ownKey: OwnKey | null
+  /** Deepgram API key encrypted with the OS keychain. */
+  deepgramKey: string
+  /** Local interview context entered by the user. */
+  interviewDetails: string
+  /** Local CV summary returned by OpenRouter when a PDF is imported. */
+  cvSummary: string
+  cvFileName: string
 }
 
 export interface OwnKey {
@@ -229,8 +236,8 @@ export interface OwnKeyInput {
 
 /** One-click endpoints in the own-key form. Ollama runs models on this computer and needs no key. */
 export const OWN_KEY_PRESETS = [
-  { label: "OpenAI", baseUrl: "https://api.openai.com/v1" },
   { label: "OpenRouter", baseUrl: "https://openrouter.ai/api/v1" },
+  { label: "OpenAI", baseUrl: "https://api.openai.com/v1" },
   { label: "Ollama", baseUrl: "http://localhost:11434/v1" }
 ] as const
 
@@ -297,19 +304,24 @@ export const DEFAULT_SETTINGS: Settings = {
   answerLength: "auto",
   // Off until turned on (the button left of the panel's close button), so a session can be a plain transcript.
   suggestions: false,
-  keepMeetingsLocal: false,
+  keepMeetingsLocal: true,
   stealth: true,
   autoLaunch: false,
   prompts: [DEFAULT_PROMPT],
   activePromptId: DEFAULT_PROMPT.id,
   shortcuts: DEFAULT_SHORTCUTS,
   cloud: null,
-  ownKey: null
+  ownKey: null,
+  deepgramKey: "",
+  interviewDetails: "",
+  cvSummary: "",
+  cvFileName: ""
 }
 
 /** Settings as seen by the renderer, plus resolved facts about the environment. */
-export interface SettingsView extends Omit<Settings, "ownKey"> {
+export interface SettingsView extends Omit<Settings, "ownKey" | "deepgramKey"> {
   ownKey: OwnKeyView | null
+  deepgramKeyConfigured: boolean
   version: string
   platform: string
   /** The interface language in use: the system language when Meetingly speaks it, else English. */
