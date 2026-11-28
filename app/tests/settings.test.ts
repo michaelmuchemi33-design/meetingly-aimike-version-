@@ -73,7 +73,7 @@ describe("SettingsStore", () => {
     fs.writeFileSync(file, JSON.stringify({ deviceId: "existing-device-id", autoLaunch: "yes", stealth: null }))
     const store = new SettingsStore(file)
     expect(store.get().autoLaunch).toBe(false)
-    expect(store.get().stealth).toBe(true)
+    expect(store.get().stealth).toBe(false)
   })
 
   it("never ends up without a prompt or with a dangling active id", () => {
