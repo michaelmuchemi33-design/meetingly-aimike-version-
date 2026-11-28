@@ -218,8 +218,8 @@ export class ChatService extends EventEmitter {
     const settings = this.deps.settings.get()
     const base = composeSystemPrompt(this.deps.settings.activePrompt(), settings, this.deps.llm.languageInstruction())
     const profile = [
-      settings.interviewDetails.trim() ? `INTERVIEW / ROLE BRIEF:\\n${settings.interviewDetails.trim()}` : "",
-      settings.cvSummary.trim() ? `USER CV PROFILE (facts from the imported CV; do not invent or exaggerate):\\n${settings.cvSummary.trim()}` : ""
+      (settings.interviewDetails ?? "").trim() ? `INTERVIEW / ROLE BRIEF:\\n${(settings.interviewDetails ?? "").trim()}` : "",
+      (settings.cvSummary ?? "").trim() ? `USER CV PROFILE (facts from the imported CV; do not invent or exaggerate):\\n${(settings.cvSummary ?? "").trim()}` : ""
     ].filter(Boolean)
     return profile.length ? `${base}\\n\\nUse the following locally saved interview context when relevant. Ground personal-experience answers in these facts, and say when the CV does not support a claim:\\n\\n${profile.join("\\n\\n")} ` : base
   }
