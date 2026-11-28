@@ -11,7 +11,6 @@ import type {
   Settings,
   SettingsView,
   TranscriptEvent,
-  UpdateState,
   Utterance,
   WindowKind,
   WindowsState,
@@ -95,7 +94,6 @@ export interface EventMap {
   "chat:busy": boolean
   "chat:cleared": undefined
   "meetings:changed": undefined
-  "update:state": UpdateState
   /** The tray asked for the own-key form. */
   "ownkey:open": undefined
 }
@@ -156,7 +154,6 @@ export const EVENT_CHANNELS: EventChannel[] = [
   "chat:busy",
   "chat:cleared",
   "meetings:changed",
-  "update:state",
   "ownkey:open"
 ]
 
