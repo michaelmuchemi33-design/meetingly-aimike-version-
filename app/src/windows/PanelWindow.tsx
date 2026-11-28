@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { Camera, Check, Copy, Eraser, FolderOpen, KeyRound, MessageSquareReply, Mic, SendHorizontal, Volume2, X } from "lucide-react"
+import { Camera, Check, Copy, Eraser, FolderOpen, ImagePlus, KeyRound, MessageSquareReply, Mic, SendHorizontal, Volume2, X } from "lucide-react"
 import {
   ANSWER_LENGTHS,
   AUDIO_SOURCE_LABELS,
@@ -188,8 +188,21 @@ function Answers({ listening, handsFree, autoAllowed }: { listening: boolean; ha
   const [busy, setBusy] = useState(false)
   const [input, setInput] = useState("")
   const [heard, setHeard] = useState<string | null>(null)
+  const [voiceRecording, setVoiceRecording] = useState(false)
+  const [voiceSending, setVoiceSending] = useState(false)
+  const [voiceError, setVoiceError] = useState<string | null>(null)
+  const [cameraOpen, setCameraOpen] = useState(false)
+  const [cameraBusy, setCameraBusy] = useState(false)
   const listRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
+  const imageInputRef = useRef<HTMLInputElement>(null)
+  const videoRef = useRef<HTMLVideoElement>(null)
+  const voiceRecorderRef = useRef<MediaRecorder | null>(null)
+  const voiceStreamRef = useRef<MediaStream | null>(null)
+  const voiceChunksRef = useRef<Blob[]>([])
+  const voiceReplyNextRef = useRef(false)
+  const speechPlayerRef = useRef<HTMLAudioElement | null>(null)
+  const cameraStreamRef = useRef<MediaStream | null>(null)
 
   useEffect(() => {
     void api.invoke("chat:history").then(setHistory)
@@ -199,6 +212,21 @@ function Answers({ listening, handsFree, autoAllowed }: { listening: boolean; ha
   useEvent("chat:message", (m) => {
     setHistory((h) => [...h, m])
     setStream(null)
+    if (m.role === "assistant" && m.kind === "text" && voiceReplyNextRef.current) {
+      voiceReplyNextRef.current = false
+      void (async () => {
+        try {
+          const audioBase64 = await api.invoke("audio:speak", markdownToPlain(m.text))
+          speechPlayerRef.current?.pause()
+          const player = new Audio("data:audio/mpeg;base64," + audioBase64)
+          speechPlayerRef.current = player
+          await player.play()
+        } catch (err) {
+          setVoiceError(invokeError(err))
+        }
+      })()
+    }
+    if (m.role === "assistant" && m.kind === "error") voiceReplyNextRef.current = false
   })
   useEvent("chat:chunk", (c) => setStream((s) => (s && s.id === c.id ? { id: c.id, text: s.text + c.text } : c)))
   useEvent("chat:busy", setBusy)
@@ -219,6 +247,165 @@ function Answers({ listening, handsFree, autoAllowed }: { listening: boolean; ha
     setInput("")
     void api.invoke("chat:send", text)
     inputRef.current?.focus()
+  }
+
+  const stopCamera = () => {
+    cameraStreamRef.current?.getTracks().forEach((track) => track.stop())
+    cameraStreamRef.current = null
+    setCameraOpen(false)
+  }
+
+  const sendImageBlob = async (blob: Blob, prompt = "Describe this image. Read any visible text and explain the important details.") => {
+    if (busy) return
+    setVoiceError(null)
+    setCameraBusy(true)
+    try {
+      const jpeg = await compressImage(blob)
+      if (jpeg.size > 5 * 1024 * 1024) throw new Error("Image is too large after compression. Choose a smaller image.")
+      const imageBase64 = await blobToBase64(jpeg)
+      await api.invoke("chat:image", { imageBase64, prompt })
+    } catch (err) {
+      setVoiceError(invokeError(err))
+    } finally {
+      setCameraBusy(false)
+    }
+  }
+
+  const startCamera = async () => {
+    if (cameraOpen) return
+    setVoiceError(null)
+    try {
+      if (!navigator.mediaDevices?.getUserMedia) throw new Error("Camera access is not available in this app.")
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } },
+        audio: false
+      })
+      cameraStreamRef.current = stream
+      setCameraOpen(true)
+    } catch (err) {
+      setVoiceError(invokeError(err))
+    }
+  }
+
+  const captureCamera = async () => {
+    const video = videoRef.current
+    if (!video || !video.videoWidth || !video.videoHeight) {
+      setVoiceError("The camera is still starting. Try again in a moment.")
+      return
+    }
+    const canvas = document.createElement("canvas")
+    const scale = Math.min(1, 1600 / Math.max(video.videoWidth, video.videoHeight))
+    canvas.width = Math.max(1, Math.round(video.videoWidth * scale))
+    canvas.height = Math.max(1, Math.round(video.videoHeight * scale))
+    const context = canvas.getContext("2d")
+    if (!context) {
+      setVoiceError("Could not capture a frame from the camera.")
+      return
+    }
+    context.drawImage(video, 0, 0, canvas.width, canvas.height)
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.82))
+    stopCamera()
+    if (blob) await sendImageBlob(blob)
+    else setVoiceError("Could not create the camera photo.")
+  }
+
+  const startVoice = async () => {
+    if (busy || voiceRecording || voiceSending) return
+    setVoiceError(null)
+    try {
+      if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+        throw new Error("Microphone recording is not supported on this device.")
+      }
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+      })
+      voiceStreamRef.current = stream
+      voiceChunksRef.current = []
+      const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus") ? "audio/webm;codecs=opus"
+        : MediaRecorder.isTypeSupported("audio/ogg;codecs=opus") ? "audio/ogg;codecs=opus" : ""
+      const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined)
+      voiceRecorderRef.current = recorder
+      recorder.ondataavailable = (event) => {
+        if (event.data.size) voiceChunksRef.current.push(event.data)
+      }
+      recorder.onerror = () => setVoiceError("Microphone recording failed. Check your microphone permissions.")
+      recorder.onstop = () => {
+        const blob = new Blob(voiceChunksRef.current, { type: recorder.mimeType || "audio/webm" })
+        voiceChunksRef.current = []
+        voiceStreamRef.current?.getTracks().forEach((track) => track.stop())
+        voiceStreamRef.current = null
+        voiceRecorderRef.current = null
+        setVoiceRecording(false)
+        if (!blob.size) return
+        if (blob.size > 10 * 1024 * 1024) {
+          setVoiceError("That recording is too long. Keep voice messages under 60 seconds.")
+          return
+        }
+        setVoiceSending(true)
+        voiceReplyNextRef.current = true
+        void blobToBase64(blob)
+          .then((audioBase64) => api.invoke("chat:voice", { audioBase64, mimeType: blob.type || "audio/webm" }))
+          .then(() => setVoiceError(null))
+          .catch((err) => {
+            voiceReplyNextRef.current = false
+            setVoiceError(invokeError(err))
+          })
+          .finally(() => setVoiceSending(false))
+      }
+      recorder.start()
+      setVoiceRecording(true)
+    } catch (err) {
+      voiceStreamRef.current?.getTracks().forEach((track) => track.stop())
+      voiceStreamRef.current = null
+      setVoiceError(invokeError(err))
+    }
+  }
+
+  const stopVoice = () => {
+    const recorder = voiceRecorderRef.current
+    if (recorder && recorder.state !== "inactive") recorder.stop()
+  }
+
+  const startVoiceRef = useRef(startVoice)
+  const stopVoiceRef = useRef(stopVoice)
+  startVoiceRef.current = startVoice
+  stopVoiceRef.current = stopVoice
+
+  useEffect(() => {
+    const keyDown = (event: KeyboardEvent) => {
+      if (event.ctrlKey && event.code === "KeyL" && !event.repeat) {
+        event.preventDefault()
+        void startVoiceRef.current()
+      }
+    }
+    const keyUp = (event: KeyboardEvent) => {
+      if (event.code === "KeyL" || event.key === "Control") stopVoiceRef.current()
+    }
+    const blur = () => stopVoiceRef.current()
+    window.addEventListener("keydown", keyDown)
+    window.addEventListener("keyup", keyUp)
+    window.addEventListener("blur", blur)
+    return () => {
+      window.removeEventListener("keydown", keyDown)
+      window.removeEventListener("keyup", keyUp)
+      window.removeEventListener("blur", blur)
+      stopVoiceRef.current()
+      cameraStreamRef.current?.getTracks().forEach((track) => track.stop())
+      speechPlayerRef.current?.pause()
+    }
+  }, [])
+
+  useEffect(() => {
+    if (cameraOpen && videoRef.current && cameraStreamRef.current) {
+      videoRef.current.srcObject = cameraStreamRef.current
+      void videoRef.current.play().catch(() => {})
+    }
+  }, [cameraOpen])
+
+  const onImagePicked = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0]
+    event.target.value = ""
+    if (file) void sendImageBlob(file)
   }
 
   return (
