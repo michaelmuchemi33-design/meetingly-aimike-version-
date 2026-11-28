@@ -31,9 +31,8 @@ import { Select } from "@/components/ui/fields"
 import { Markdown } from "@/components/Markdown"
 
 /**
- * The panel attached under the toolbar: answers, the live transcript and settings as tabs, with
- * suggested questions on the left while listening. It also owns audio capture, which keeps
- * running on every tab and while hidden.
+ * The panel attached under the toolbar: answers, live transcript and local settings.
+ * It owns audio capture, which keeps running on every tab and while hidden.
  */
 export function PanelWindow() {
   const session = useSessionState()
