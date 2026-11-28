@@ -1,0 +1,87 @@
+name: Windows installer
+
+on:
+  push:
+    branches: [mike-local-first]
+    paths:
+      - "app/**"
+      - ".github/workflows/windows-build.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: meetingly-mike-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-windows:
+    name: Build and verify Windows x64
+    runs-on: windows-2022
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: app
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Type-check application
+        run: npm run typecheck
+
+      - name: Run unit tests
+        run: npm test
+
+      - name: Fetch native speech runtime
+        run: npm run fetch:asr
+
+      - name: Launch Electron smoke test
+        run: npm run smoke
+        env:
+          ELECTRON_ENABLE_LOGGING: "1"
+
+      - name: Build Windows installer and portable app
+        run: npm run dist:win -- --x64 --publish never
+
+      - name: Verify executables and write SHA-256 checksums
+        shell: pwsh
+        run: |
+          $files = @(Get-ChildItem -Path release -File -Filter *.exe)
+          if ($files.Count -lt 2) {
+            throw "Expected both the NSIS installer and portable executable, found $($files.Count)."
+          }
+
+          $checksums = foreach ($file in $files) {
+            $hash = Get-FileHash -Path $file.FullName -Algorithm SHA256
+            "$($hash.Hash)  $($file.Name)"
+            Write-Host "$($file.Name): $($hash.Hash)"
+          }
+
+          Set-Content -Path release/SHA256SUMS.txt -Value $checksums -Encoding ascii
+
+          node -e "const fs=require('node:fs'); const pkg=require('./package.json'); fs.writeFileSync('release/build-info.json', JSON.stringify({product:pkg.productName, version:pkg.version, commit:process.env.GITHUB_SHA, runId:process.env.GITHUB_RUN_ID, platform:'win32', architecture:'x64', builtAt:new Date().toISOString(), signed:false}, null, 2));"
+
+      - name: Upload Windows installer and portable executable
+        uses: actions/upload-artifact@v7
+        with:
+          name: Meetingly-Mike-Windows-x64
+          path: |
+            app/release/*.exe
+            app/release/SHA256SUMS.txt
+            app/release/build-info.json
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0
