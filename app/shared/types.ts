@@ -1,6 +1,6 @@
 // Types shared by the Electron main process and the renderer.
 
-/** The toolbar and the attached panel (answers, live transcript, settings). The rest is on the web dashboard. */
+/** The desktop toolbar and its attached answers, transcript and local settings panel. */
 export type WindowKind = "main" | "chat"
 
 /** Tabs of the attached panel (window kind "chat"). */
@@ -11,7 +11,7 @@ export type LanguageCode = "en" | "ar" | "bg" | "zh" | "hr" | "cs" | "da" | "nl"
 export interface Language {
   code: LanguageCode
   name: string
-  /** Deepgram `language` parameter (cloud transcription). */
+  /** Deepgram `language` parameter (direct provider transcription). */
   deepgram: string
   /** Nemotron 3.5 locale (on-device transcription). All 32 production locales are covered by these 28 languages. */
   asr: string
@@ -183,11 +183,11 @@ export interface Settings {
   audioDeviceId: string
   autoAnswer: AutoAnswerMode
   answerLength: AnswerLength
-  /** Show suggested questions on the left of the panel while listening. */
+  /** Retained for settings migration; this personal build does not run suggestions. */
   suggestions: boolean
   /**
    * Nothing from a meeting leaves this computer: transcription runs here, no report is made and meetings don't sync
-   * to the account (only the .txt in Documents/Meetingly). Answers the user asks for still go to the AI. Not synced.
+   * to the account (only the .txt in Documents/Meetingly Mike). AI requests go directly to the configured provider.
    */
   keepMeetingsLocal: boolean
   stealth: boolean
