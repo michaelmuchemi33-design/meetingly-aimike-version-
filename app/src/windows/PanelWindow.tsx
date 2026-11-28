@@ -25,7 +25,7 @@ import { listAudioInputs, type AudioInputDevice, type AudioLevels } from "@/lib/
 import { cn, copyText } from "@/lib/utils"
 import { markdownToPlain } from "@/lib/plain-text"
 import { Button } from "@/components/ui/button"
-import { Select, Toggle } from "@/components/ui/fields"
+import { Select } from "@/components/ui/fields"
 import { Markdown } from "@/components/Markdown"
 
 /**
@@ -564,32 +564,136 @@ function Transcript(props: {
 
 const PICK = "h-7 w-[190px] shrink-0 bg-black/30 px-2 py-0 text-[11.5px]"
 
-/**
- * What changes from one meeting to the next, without the browser and without an account. Instructions, shortcuts,
- * the plan and past meetings stay on the web dashboard. Changes here sync to the account like changes made there.
- */
-function SettingsTab({ settings, update, plan, autoAllowed }: {
+/** Provider credentials and interview preparation stay on this device. */
+function SettingsTab({ settings, update, autoAllowed }: {
   settings: SettingsView
   update: (patch: Partial<SettingsView>) => Promise<void>
-  plan: PlanState
   autoAllowed: boolean
 }) {
+  const [interviewDraft, setInterviewDraft] = useState(settings.interviewDetails)
+  const [deepgramDraft, setDeepgramDraft] = useState("")
+  const [savingDeepgram, setSavingDeepgram] = useState(false)
+  const [importingCv, setImportingCv] = useState(false)
+  const [message, setMessage] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  const saveDeepgram = async () => {
+    setSavingDeepgram(true)
+    setError(null)
+    setMessage(null)
+    try {
+      await api.invoke("deepgram:save-key", deepgramDraft)
+      setDeepgramDraft("")
+      setMessage(t("Deepgram key saved securely on this device."))
+    } catch (err) {
+      setError(invokeError(err))
+    } finally {
+      setSavingDeepgram(false)
+    }
+  }
+
+  const importCv = async () => {
+    setImportingCv(true)
+    setError(null)
+    setMessage(null)
+    try {
+      await api.invoke("interview:import-cv")
+      setMessage(t("CV profile imported and saved on this device."))
+    } catch (err) {
+      setError(invokeError(err))
+    } finally {
+      setImportingCv(false)
+    }
+  }
+
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="scroll min-h-0 flex-1 divide-y divide-white/[0.06] px-2.5">
+        <div className="space-y-2 py-2">
+          <div>
+            <div className="text-[12px] font-semibold text-white/90">{t("Interview preparation")}</div>
+            <p className="text-[10.5px] leading-snug text-white/40">{t("Paste the job description, role, company, interview format and what the interviewer is looking for. This context is stored locally.")}</p>
+          </div>
+          <textarea
+            value={interviewDraft}
+            onChange={(e) => setInterviewDraft(e.target.value)}
+            rows={5}
+            maxLength={12000}
+            placeholder={t("Role: Software Developer… Company: … Interview focus: Python, APIs, teamwork…")}
+            className="min-h-[100px] w-full resize-y rounded-md border border-white/10 bg-black/25 px-2.5 py-2 text-[11.5px] leading-relaxed text-white placeholder:text-white/30 focus:border-white/30 focus:outline-none"
+          />
+          <div className="flex items-center gap-2">
+            <span className="min-w-0 flex-1 text-[10px] text-white/35">{t("Used as context for interview practice and meeting questions.")}</span>
+            <Button size="sm" variant="secondary" className="h-7 px-2.5 text-[11px]" onClick={() => void update({ interviewDetails: interviewDraft })}>
+              {t("Save brief")}
+            </Button>
+          </div>
+        </div>
+
+        <div className="space-y-2 py-2">
+          <div className="flex items-center gap-2">
+            <div className="min-w-0 flex-1">
+              <div className="text-[12px] font-semibold text-white/90">{t("Your CV")}</div>
+              <p className="text-[10.5px] leading-snug text-white/40">{t("Import a PDF once. It is sent directly to OpenRouter to extract your experience; the summary is then saved locally.")}</p>
+            </div>
+            <Button size="sm" variant="secondary" className="h-7 shrink-0 px-2.5 text-[11px]" onClick={() => void importCv()} disabled={importingCv || !settings.ownKey}>
+              {importingCv ? t("Reading PDF…") : t("Choose PDF")}
+            </Button>
+          </div>
+          {!settings.ownKey && <p className="text-[10.5px] text-amber-200/80">{t("Set up OpenRouter in the Answers tab before importing your CV.")}</p>}
+          {settings.cvFileName && <p className="truncate text-[10.5px] text-white/55" title={settings.cvFileName}>{t("Imported: {name}", { name: settings.cvFileName })}</p>}
+          {settings.cvSummary && (
+            <div className="max-h-32 overflow-y-auto rounded-md border border-white/10 bg-black/20 p-2 text-[10.5px] leading-relaxed text-white/65 whitespace-pre-wrap">
+              {settings.cvSummary}
+            </div>
+          )}
+          {settings.cvSummary && (
+            <Button size="sm" variant="ghost" className="h-6 px-2 text-[10.5px]" onClick={() => void update({ cvSummary: "", cvFileName: "" })}>
+              {t("Remove CV profile")}
+            </Button>
+          )}
+        </div>
+
+        <div className="space-y-2 py-2">
+          <div>
+            <div className="text-[12px] font-semibold text-white/90">{t("Speech recognition and voice")}</div>
+            <p className="text-[10.5px] leading-snug text-white/40">{t("Your Deepgram key is encrypted with your device keychain. It enables live transcription and read-aloud.")}</p>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <input
+              type="password"
+              value={deepgramDraft}
+              onChange={(e) => setDeepgramDraft(e.target.value)}
+              autoComplete="off"
+              spellCheck={false}
+              placeholder={settings.deepgramKeyConfigured ? t("Key saved — paste a new one to replace") : t("Paste Deepgram API key")}
+              className="h-7 min-w-0 flex-1 rounded border border-white/10 bg-black/25 px-2 text-[11px] text-white placeholder:text-white/30 focus:border-white/30 focus:outline-none"
+            />
+            <Button size="sm" variant="secondary" className="h-7 px-2.5 text-[11px]" disabled={savingDeepgram || !deepgramDraft.trim()} onClick={() => void saveDeepgram()}>
+              {savingDeepgram ? t("Saving…") : t("Save key")}
+            </Button>
+            {settings.deepgramKeyConfigured && (
+              <Button size="sm" variant="ghost" className="h-7 px-2 text-[11px]" onClick={() => void api.invoke("deepgram:clear-key").then(() => setMessage(t("Deepgram key cleared."))).catch((err) => setError(invokeError(err)))}>
+                {t("Clear")}
+              </Button>
+            )}
+          </div>
+          <p className="text-[10px] text-white/35">{settings.deepgramKeyConfigured ? t("Deepgram is configured. New sessions use it when the Deepgram engine is selected.") : t("Without a Deepgram key, the app falls back to local speech recognition when its model is installed.")}</p>
+        </div>
+
         <SettingRow label={t("Meeting language")} hint={t("The language spoken in the meeting.")}>
           <Select value={settings.audioLanguage} onChange={(e) => void update({ audioLanguage: e.target.value as LanguageCode })} className={PICK} aria-label={t("Meeting language")}>
             {LANGUAGES.map((l) => <option key={l.code} value={l.code}>{l.name}</option>)}
           </Select>
         </SettingRow>
-        <SettingRow label={t("Answer language")} hint={t("For answers and the meeting report.")}>
+        <SettingRow label={t("Answer language")} hint={t("Language for AI answers.")}>
           <Select value={settings.outputLanguage} onChange={(e) => void update({ outputLanguage: e.target.value as LanguageCode })} className={PICK} aria-label={t("Answer language")}>
             {LANGUAGES.map((l) => <option key={l.code} value={l.code}>{l.name}</option>)}
           </Select>
         </SettingRow>
         <SettingRow label={t("Audio source")} hint={t("System audio is the call; the microphone is you.")}>
           <Select value={settings.audioSource} onChange={(e) => void update({ audioSource: e.target.value as AudioSource })} className={PICK} aria-label={t("Audio source")}>
-            {(Object.keys(AUDIO_SOURCE_LABELS) as AudioSource[]).map((s) => <option key={s} value={s}>{t(AUDIO_SOURCE_LABELS[s])}</option>)}
+            {(Object.keys(AUDIO_SOURCE_LABELS) as AudioSource[]).map((source) => <option key={source} value={source}>{t(AUDIO_SOURCE_LABELS[source])}</option>)}
           </Select>
         </SettingRow>
         {settings.audioSource !== "system" && (
@@ -597,45 +701,27 @@ function SettingsTab({ settings, update, plan, autoAllowed }: {
             <MicPicker value={settings.audioDeviceId} onChange={(id) => void update({ audioDeviceId: id })} className={PICK} />
           </SettingRow>
         )}
-        <SettingRow label={t("Auto-answer")} hint={t("Answers questions heard in the meeting by itself.")}>
-          {autoAllowed ? (
-            <Select value={settings.autoAnswer} onChange={(e) => void update({ autoAnswer: e.target.value as AutoAnswerMode })} className={PICK} aria-label={t("Auto-answer")}>
-              {(Object.keys(AUTO_ANSWER_LABELS) as AutoAnswerMode[]).map((m) => <option key={m} value={m}>{t(AUTO_ANSWER_LABELS[m])}</option>)}
-            </Select>
-          ) : (
-            <button
-              type="button"
-              onClick={() => void api.invoke(plan.status === "signed-out" ? "cloud:link-start" : "plan:upgrade").catch(() => {})}
-              title={t("Lite and Pro answer questions from the meeting automatically. On Free, press Answer when a question is heard.")}
-              className="flex h-7 w-[190px] shrink-0 items-center gap-1.5 rounded-md border border-white/15 px-2 text-left text-[11.5px] text-white/55 transition-colors hover:bg-white/10 hover:text-white"
-            >
-              <span className="text-sky-300">{t("Get Lite")}</span>
-            </button>
-          )}
+        <SettingRow label={t("Auto-answer")} hint={t("In an agreed practice session, the assistant can answer questions picked up from the audio.")}>
+          <Select value={settings.autoAnswer} onChange={(e) => void update({ autoAnswer: e.target.value as AutoAnswerMode })} className={PICK} aria-label={t("Auto-answer")} disabled={!autoAllowed}>
+            {(Object.keys(AUTO_ANSWER_LABELS) as AutoAnswerMode[]).map((mode) => <option key={mode} value={mode}>{t(AUTO_ANSWER_LABELS[mode])}</option>)}
+          </Select>
         </SettingRow>
         <SettingRow label={t("Answer length")}>
           <Select value={settings.answerLength} onChange={(e) => void update({ answerLength: e.target.value as AnswerLength })} className={PICK} aria-label={t("Answer length")}>
-            {(Object.keys(ANSWER_LENGTHS) as AnswerLength[]).map((l) => <option key={l} value={l}>{t(ANSWER_LENGTHS[l].label)}</option>)}
+            {(Object.keys(ANSWER_LENGTHS) as AnswerLength[]).map((length) => <option key={length} value={length}>{t(ANSWER_LENGTHS[length].label)}</option>)}
           </Select>
         </SettingRow>
-        <SettingRow label={t("Suggested questions")} hint={t("Off: just the transcript, nothing is sent to the AI for them.")}>
-          <Toggle checked={settings.suggestions} onChange={(on) => void update({ suggestions: on })} label={t("Suggested questions")} />
-        </SettingRow>
-        <SettingRow label={t("Keep meetings on this computer")} hint={t("No meeting report and no sync to your account. Answers and suggested questions still use the AI.")}>
-          <Toggle checked={settings.keepMeetingsLocal} onChange={(on) => void update({ keepMeetingsLocal: on })} label={t("Keep meetings on this computer")} />
-        </SettingRow>
-        <SettingRow label={t("Stealth mode")} hint={t("Hidden from screen sharing, recordings and screenshots.")}>
-          <Toggle checked={settings.stealth} onChange={(on) => void update({ stealth: on })} label={t("Stealth mode")} />
-        </SettingRow>
       </div>
+      {(message || error) && (
+        <div className={cn("border-t px-2.5 py-1 text-[10.5px]", error ? "border-rose-400/20 text-rose-200" : "border-white/10 text-emerald-200")}>
+          {error ?? message}
+        </div>
+      )}
       <div className="flex items-center gap-1 border-t border-white/10 p-1.5">
-        <Button variant="ghost" size="sm" className="h-6 px-2 text-[11px]" onClick={() => void api.invoke("transcripts:reveal")} title={t("Every session is saved as a text file in Documents/Meetingly.")}>
+        <Button variant="ghost" size="sm" className="h-6 px-2 text-[11px]" onClick={() => void api.invoke("transcripts:reveal") } title={t("Every session is saved locally as a text file.")}>
           <FolderOpen className="h-3 w-3" /> {t("Saved transcripts")}
         </Button>
-        <span className="min-w-0 flex-1 truncate text-center text-[10.5px] text-white/30" title={`Meetingly ${settings.version}`}>v{settings.version}</span>
-        <Button variant="ghost" size="sm" className="h-6 px-2 text-[11px]" onClick={() => void api.invoke("cloud:open-web")} title={t("Instructions, shortcuts, plan and past meetings")}>
-          {t("More settings on the web")} <ExternalLink className="h-3 w-3" />
-        </Button>
+        <span className="min-w-0 flex-1 truncate text-center text-[10.5px] text-white/30" title={`Meetingly Mike ${settings.version}`}>v{settings.version}</span>
       </div>
     </div>
   )
