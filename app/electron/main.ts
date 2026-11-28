@@ -113,7 +113,7 @@ function bootstrap(): void {
     openExternal: process.env.IGPT_SMOKE ? async () => {} : (url) => shell.openExternal(url),
     cloudUrl: process.env.IGPT_CLOUD_URL || undefined
   })
-  const shortcuts = new ShortcutManager({ settings, windows, session, chat, openWeb: () => {} })
+  const shortcuts = new ShortcutManager({ settings, windows, session, chat })
   const ownKey = new OwnKeyService({ settings, box })
 
   let lastShortcuts = JSON.stringify(settings.get().shortcuts)
@@ -180,7 +180,8 @@ function bootstrap(): void {
       ownKey: () => openOwnKeyForm(windows)
     })
     shortcuts.register()
-    // This personal build does not contact a hosted update service. Install new builds from this repository.\n    // The meeting language's second-pass model comes after the live one (which the first Listen needs), and again
+    // This personal build does not contact a hosted update service. Install new builds from this repository.
+    // The meeting language's second-pass model comes after the live one (which the first Listen needs), and again
     // whenever the meeting language changes.
     const prefetchRefine = () => {
       const s = settings.get()
