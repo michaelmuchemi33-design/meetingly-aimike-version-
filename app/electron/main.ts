@@ -1,4 +1,4 @@
-import { app, BrowserWindow, desktopCapturer, safeStorage, session as electronSession, shell } from "electron"
+import { app, BrowserWindow, desktopCapturer, dialog, safeStorage, session as electronSession, shell } from "electron"
 import fs from "node:fs"
 import path from "node:path"
 import { openOwnKeyForm, registerIpc } from "./ipc"
@@ -10,6 +10,7 @@ import { Llm } from "./services/llm"
 import { MeetingStore } from "./services/meetings"
 import { ReportGenerator } from "./services/reports"
 import { RecordingSession } from "./services/session"
+import { deepgramSpeak } from "./services/deepgram"
 import { AsrModel } from "./services/asrModel"
 import { RefineModels } from "./services/refine"
 import { SettingsStore } from "./services/settings"
@@ -82,7 +83,7 @@ function bootstrap(): void {
     reports,
     asrModel,
     refine: (language) => refineModels.forLanguage(language),
-    cloudTranscription: () => plan.getState().plan === "unlimited",
+    getDeepgramKey: () => { const stored = settings.get().deepgramKey; return stored ? box.decrypt(stored) : "" },
     onFinished: (meeting) => {
       try {
         lastTranscript = autosave.finish(meeting)
@@ -108,7 +109,7 @@ function bootstrap(): void {
     session,
     capture: captureScreen,
     hideForCapture: () => windows.hideForCapture(),
-    canAutoAnswer: () => autoAnswerAllowed(plan.getState())
+    canAutoAnswer: () => Boolean(settings.get().ownKey)
   })
   const suggestions = new SuggestionService({ settings, llm, session, chat })
 
@@ -120,7 +121,7 @@ function bootstrap(): void {
     openExternal: process.env.IGPT_SMOKE ? async () => {} : (url) => shell.openExternal(url),
     cloudUrl: process.env.IGPT_CLOUD_URL || undefined
   })
-  const shortcuts = new ShortcutManager({ settings, windows, session, chat, openWeb: () => void cloud.openWeb() })
+  const shortcuts = new ShortcutManager({ settings, windows, session, chat, openWeb: () => {} })
   cloud.on("state", (s) => logger.info("cloud", `status ${s.status}`, { email: s.email, error: s.error }))
   const plan = new PlanService({ settings })
   const ownKey = new OwnKeyService({ settings, box })
@@ -130,7 +131,8 @@ function bootstrap(): void {
   const applySettings = () => {
     const s = settings.get()
     setLocale(settings.uiLocale())
-    windows.setStealth(s.stealth)
+    // Keep the app visible to screen sharing; this build is a transparent meeting assistant.
+    windows.setStealth(false)
     if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: s.autoLaunch })
     const serialized = JSON.stringify(s.shortcuts)
     if (serialized !== lastShortcuts) {
@@ -155,14 +157,10 @@ function bootstrap(): void {
     settings.onChange(applySettings)
     // A new meeting language applies at once, mid-session too.
     settings.onChange(() => session.syncEngine())
-    // A meeting left mid-report by a crash or a quit would sit on "processing" forever.
-    void reports.resumeUnfinished()
-    // Reconnect to the linked account, if any. Never blocks startup.
-    void cloud.start().catch((err) => logger.warn("cloud", "start failed", err))
-    if (!process.env.IGPT_SMOKE) plan.start()
+    // This one-session build does not start account sync, plan checks or report generation.
     windows.createMain()
     createTray(windows, settings, {
-      openWeb: (page) => void cloud.openWeb(page),
+      openWeb: () => {},
       openLogs: () => shell.showItemInFolder(logger.file),
       openTranscripts,
       ownKey: () => openOwnKeyForm(windows)
@@ -180,12 +178,12 @@ function bootstrap(): void {
     const prefetchRefine = () => {
       const s = settings.get()
       // Cloud transcription is Unlimited only: on any other plan the session runs on this computer anyway.
-      const onDevice = s.transcriptionEngine === "local" || s.keepMeetingsLocal || plan.getState().plan !== "unlimited"
+      const onDevice = s.transcriptionEngine === "local" || !s.deepgramKey
       if (onDevice && asrModel.isReady() && !process.env.IGPT_SMOKE) refineModels.prefetch(s.audioLanguage)
     }
     settings.onChange(prefetchRefine)
     // Fetch the on-device speech model in the background so the first Listen does not wait for it.
-    if (settings.get().transcriptionEngine === "local" && !asrModel.isReady() && !process.env.IGPT_SMOKE) {
+    if ((settings.get().transcriptionEngine === "local" || !settings.get().deepgramKey) && !asrModel.isReady() && !process.env.IGPT_SMOKE) {
       let last = -10
       asrModel.on("progress", (p: number) => {
         if (p >= last + 10) {
