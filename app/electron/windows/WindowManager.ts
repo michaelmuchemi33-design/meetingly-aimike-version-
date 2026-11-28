@@ -345,7 +345,7 @@ export class WindowManager extends EventEmitter {
   private applyStealth(win: BrowserWindow): void {
     if (win.isDestroyed()) return
     win.setContentProtection(this.stealth)
-    win.setSkipTaskbar(true)
+    win.setSkipTaskbar(this.stealth)
     const kind = this.kindOf(win.webContents)
     if (kind && WINDOW_SPECS[kind].decorated) return
     win.setAlwaysOnTop(true, "screen-saver")
