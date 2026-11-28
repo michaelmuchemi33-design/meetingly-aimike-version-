@@ -1,14 +1,11 @@
 import { app, ipcMain, shell, type IpcMainInvokeEvent } from "electron"
 import type { InvokeChannel, InvokeMap } from "../../shared/ipc"
 import type { ChatService } from "../services/chat"
-import type { CloudSync } from "../services/cloud"
-import type { PlanService } from "../services/plan"
 import type { OwnKeyService } from "../services/ownKey"
 import type { Logger } from "../services/logger"
 import type { MeetingStore } from "../services/meetings"
 import type { RecordingSession } from "../services/session"
 import type { SettingsStore } from "../services/settings"
-import type { SuggestionService } from "../services/suggestions"
 import type { WindowManager } from "../windows/WindowManager"
 import { rendererSettingsPatch, trustedFrame } from "./guard"
 
@@ -17,11 +14,8 @@ export interface IpcDeps {
   windows: WindowManager
   session: RecordingSession
   chat: ChatService
-  suggestions: SuggestionService
   meetings: MeetingStore
   logger: Logger
-  cloud: CloudSync
-  plan: PlanService
   ownKey: OwnKeyService
   transcripts: { reveal: () => void }
   saveDeepgramKey: (key: string) => ReturnType<SettingsStore["view"]>
@@ -60,7 +54,7 @@ export function openOwnKeyForm(windows: WindowManager): void {
 }
 
 export function registerIpc(deps: IpcDeps): void {
-  const { settings, windows, session, chat, suggestions, meetings, logger, cloud, plan, ownKey, transcripts, saveDeepgramKey, speak, importCv } = deps
+  const { settings, windows, session, chat, meetings, logger, ownKey, transcripts, saveDeepgramKey, speak, importCv } = deps
   const handle = <K extends InvokeChannel>(channel: K, fn: Handler<K>) => registerHandler(channel, fn, windows)
 
   // Settings
@@ -119,29 +113,6 @@ export function registerIpc(deps: IpcDeps): void {
   handle("chat:clear", () => chat.clear())
   handle("chat:screenshot", (_e, prompt) => chat.screenshot(prompt))
 
-  // Suggestions rail
-  handle("suggestions:state", () => suggestions.state())
-  handle("suggestions:refresh", () => {
-    void suggestions.refresh()
-  })
-  handle("suggestions:use", (_e, id) => {
-    // The answer lands in the Answers tab: show it, even when the transcript tab was open.
-    if (suggestions.use(id)) windows.showPanel("answers")
-  })
-
-  // Account / sync
-  handle("cloud:state", () => cloud.state())
-  handle("cloud:link-start", () => cloud.linkStart())
-  handle("cloud:link-cancel", () => cloud.linkCancel())
-  handle("cloud:unlink", () => cloud.unlink())
-  handle("cloud:open-web", (_e, page) => cloud.openWeb(page))
-  handle("cloud:sync-now", () => cloud.syncNow())
-
-  // Plan and usage
-  handle("plan:state", () => plan.getState())
-  handle("plan:refresh", () => plan.refresh())
-  handle("plan:upgrade", () => cloud.openWeb("billing"))
-
   // Your own API key
   handle("ownkey:models", (_e, input) => ownKey.models(input))
   handle("ownkey:save", async (_e, input) => {
@@ -172,7 +143,6 @@ export function registerIpc(deps: IpcDeps): void {
     fitPanel()
     // Audio capture lives in the panel: it must exist (shown or not) whenever a session runs.
     if (state.status !== "idle") windows.ensure("chat")
-    else suggestions.reset()
     windows.broadcast("session:state", state)
   })
   session.on("transcript", (event) => windows.broadcast("session:transcript", event))
