@@ -297,7 +297,7 @@ export const DEFAULT_SETTINGS: Settings = {
   outputLanguage: "en",
   audioLanguage: "en",
   audioSource: "both",
-  transcriptionEngine: "local",
+  transcriptionEngine: "cloud",
   audioDeviceId: "",
   // Off until the user turns it on; it needs Pro or Unlimited, or the user's own key (autoAnswerAllowed).
   autoAnswer: "off",
