@@ -28,6 +28,9 @@ export interface IpcDeps {
   plan: PlanService
   ownKey: OwnKeyService
   transcripts: { reveal: () => void }
+  saveDeepgramKey: (key: string) => ReturnType<SettingsStore["view"]>
+  speak: (text: string) => Promise<string> | string
+  importCv: () => Promise<ReturnType<SettingsStore["view"]> | null>
 }
 
 type Handler<K extends InvokeChannel> = (
@@ -61,7 +64,7 @@ export function openOwnKeyForm(windows: WindowManager): void {
 }
 
 export function registerIpc(deps: IpcDeps): void {
-  const { settings, windows, session, chat, suggestions, meetings, logger, cloud, plan, ownKey, transcripts } = deps
+  const { settings, windows, session, chat, suggestions, meetings, logger, cloud, plan, ownKey, transcripts, saveDeepgramKey, speak, importCv } = deps
   const handle = <K extends InvokeChannel>(channel: K, fn: Handler<K>) => registerHandler(channel, fn, windows)
 
   // Settings
@@ -158,6 +161,12 @@ export function registerIpc(deps: IpcDeps): void {
     ownKey.clear()
     return settings.view()
   })
+
+  // Local-first provider and interview preparation.
+  handle("deepgram:save-key", (_e, key) => saveDeepgramKey(key))
+  handle("deepgram:clear-key", () => saveDeepgramKey(""))
+  handle("interview:import-cv", () => importCv())
+  handle("audio:speak", (_e, text) => speak(text))
 
   /** The panel is wider while the suggestions rail shows (during a session, setting on). */
   const fitPanel = () => windows.setPanelExtra(suggestionsVisible(settings.get(), session.state().status) ? SUGGESTIONS_WIDTH : 0)
