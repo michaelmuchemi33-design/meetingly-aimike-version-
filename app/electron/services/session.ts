@@ -21,8 +21,7 @@ import { t } from "../../shared/i18n"
 interface Deps {
   settings: SettingsStore
   meetings: MeetingStore
-  reports: ReportGenerator
-  /** The on-device model; without it the session always uses the cloud. */
+  /** Optional on-device transcription model used when local ASR is selected or Deepgram credentials are absent. */
   asrModel?: AsrModel
   /** Returns the decrypted Deepgram API key from secure local storage. */
   getDeepgramKey?: () => string
@@ -225,20 +224,19 @@ export class RecordingSession extends EventEmitter {
   private engineChoice() {
     const settings = this.deps.settings.get()
     const language = getLanguage(settings.audioLanguage)
-    // Cloud transcription runs through Meetingly's server and is part of Unlimited: on any other plan (or with
-    // only an own key) the session stays on this computer, whatever the setting says.
-    const cloudAllowed = (this.deps.cloudTranscription?.() ?? true) && !(settings.ownKey !== null && !settings.cloud)
-    const local = Boolean(this.deps.asrModel) && (settings.transcriptionEngine === "local" || !cloudAllowed || settings.keepMeetingsLocal)
-    return { language, local, key: `${language.code}:${local ? "local" : "cloud"}` }
+    // Direct Deepgram is selected only when the user has saved their own key.
+    // Otherwise, the on-device model is used without contacting Meetingly infrastructure.
+    const deepgramReady = Boolean(this.deps.getDeepgramKey?.())
+    const local = settings.transcriptionEngine === "local" || !deepgramReady
+    return { language, local, key: language.code + ":" + (local ? "local" : "deepgram") }
   }
 
   private async openSocket(): Promise<void> {
     this.socket?.removeAllListeners()
     this.socket?.close()
     const { language, local, key } = this.engineChoice()
-    const deviceId = this.deps.settings.deviceId()
     const socket: TranscriptionSocket = this.deps.createSocket
-      ? this.deps.createSocket(deviceId, language.deepgram)
+      ? this.deps.createSocket(this.deps.settings.deviceId(), language.deepgram)
       : local
         ? new LocalAsrSocket({ language: language.asr, model: this.deps.asrModel!, refine: this.deps.refine?.(language.code) ?? null })
         : new DeepgramSocket({ apiKey: this.deps.getDeepgramKey?.() ?? "", language: language.deepgram })
