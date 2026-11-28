@@ -182,7 +182,6 @@ function bootstrap(): void {
     // This one-session build does not start account sync, plan checks or report generation.
     windows.createMain()
     createTray(windows, settings, {
-      openWeb: () => {},
       openLogs: () => shell.showItemInFolder(logger.file),
       openTranscripts,
       ownKey: () => openOwnKeyForm(windows)
