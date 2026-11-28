@@ -80,12 +80,11 @@ export class SettingsStore extends EventEmitter {
   }
 
   view(): SettingsView {
-    const settings = this.get()
+    const { deepgramKey, ...settings } = this.get()
     return {
       ...settings,
       // API credentials never leave the main process.
-      deepgramKey: undefined as never,
-      deepgramKeyConfigured: Boolean(settings.deepgramKey),
+      deepgramKeyConfigured: Boolean(deepgramKey),
       // The device token never leaves the main process.
       cloud: settings.cloud ? { ...settings.cloud, token: "" } : null,
       // Nor does the API key.
