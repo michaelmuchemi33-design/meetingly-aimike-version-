@@ -35,7 +35,7 @@ export class DeepgramSocket extends EventEmitter {
   connect(): Promise<void> {
     const params = new URLSearchParams({
       language: this.opts.language,
-      model: "nova-2",
+      model: "nova-3",
       encoding: "linear16",
       sample_rate: String(this.opts.sampleRate ?? 16000),
       channels: "1",
