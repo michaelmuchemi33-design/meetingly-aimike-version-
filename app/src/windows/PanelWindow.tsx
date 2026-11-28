@@ -720,7 +720,7 @@ function SettingsTab({ settings, update, autoAllowed }: {
               </Button>
             )}
           </div>
-          <p className="text-[10px] text-white/35">{settings.deepgramKeyConfigured ? t("Deepgram is configured. New sessions use it when the Deepgram engine is selected.") : t("Without a Deepgram key, the app falls back to local speech recognition when its model is installed.")}</p>
+          <p className="text-[10px] text-white/35">{settings.deepgramKeyConfigured ? t("Deepgram is configured. New sessions use it when the Deepgram engine is selected.") : t("Select on-device speech recognition in the engine menu to keep audio on this computer.")}</p>
         </div>
 
         <SettingRow label={t("Transcription engine")} hint={t("Deepgram uses your API key directly; local speech recognition runs without sending audio online.")}>
@@ -804,7 +804,7 @@ function MicPicker({ value, onChange, className }: { value: string; onChange: (i
   )
 }
 
-/** The other side on the left, you on the right; unlabelled (cloud) speakers on the left with their label. */
+/** The other side on the left, you on the right; unlabelled speakers on the left with their label. */
 function TurnView({ turn, live }: { turn: Turn; live?: boolean }) {
   const mine = turn.side === "you"
   return (
