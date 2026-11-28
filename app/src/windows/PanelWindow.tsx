@@ -434,6 +434,8 @@ const ANSWER = "rounded-lg bg-[#132238] px-3 py-2 ring-1 ring-inset ring-sky-300
 
 function Message({ message }: { message: ChatMessage }) {
   const [copied, setCopied] = useState(false)
+  const [speaking, setSpeaking] = useState(false)
+  const [speechError, setSpeechError] = useState<string | null>(null)
   if (message.role === "user") {
     if (message.kind === "auto") {
       return (
@@ -451,20 +453,49 @@ function Message({ message }: { message: ChatMessage }) {
       setTimeout(() => setCopied(false), 1200)
     }
   }
+  const readAloud = async () => {
+    setSpeaking(true)
+    setSpeechError(null)
+    try {
+      const audioBase64 = await api.invoke("audio:speak", markdownToPlain(message.text))
+      const audio = new Audio("data:audio/mpeg;base64," + audioBase64)
+      audio.onended = () => setSpeaking(false)
+      audio.onerror = () => {
+        setSpeaking(false)
+        setSpeechError(t("Audio playback failed."))
+      }
+      await audio.play()
+    } catch (err) {
+      setSpeaking(false)
+      setSpeechError(invokeError(err))
+    }
+  }
   return (
     <div className={cn("group relative", message.kind === "error" ? "rounded-lg bg-rose-500/15 px-3 py-2 text-rose-200" : ANSWER)}>
       {message.kind === "screenshot" && <div className="mb-0.5 flex items-center gap-1 text-[10.5px] text-sky-200/50"><Camera className="h-3 w-3" /> {t("Screen")}</div>}
       {message.kind === "error" ? <p className="selectable text-[12.5px]">{message.text}</p> : <Markdown text={message.text} />}
       {message.kind !== "error" && (
-        <button
-          type="button"
-          onClick={copy}
-          title={t("Copy")}
-          className="absolute right-1 top-1 rounded p-1 text-white/40 opacity-0 transition-opacity hover:bg-white/10 hover:text-white group-hover:opacity-100"
-        >
-          {copied ? <Check className="h-3 w-3 text-emerald-300" /> : <Copy className="h-3 w-3" />}
-        </button>
+        <div className="absolute right-1 top-1 flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
+          <button
+            type="button"
+            onClick={() => void readAloud()}
+            disabled={speaking}
+            title={t("Read answer aloud with Deepgram")}
+            className="rounded p-1 text-white/40 hover:bg-white/10 hover:text-white disabled:opacity-50"
+          >
+            <Volume2 className={cn("h-3 w-3", speaking && "animate-pulse text-sky-300")} />
+          </button>
+          <button
+            type="button"
+            onClick={() => void copy()}
+            title={t("Copy")}
+            className="rounded p-1 text-white/40 hover:bg-white/10 hover:text-white"
+          >
+            {copied ? <Check className="h-3 w-3 text-emerald-300" /> : <Copy className="h-3 w-3" />}
+          </button>
+        </div>
       )}
+      {speechError && <p className="mt-1 text-[10px] text-amber-200/80">{speechError}</p>}
     </div>
   )
 }
