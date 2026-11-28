@@ -138,7 +138,6 @@ function bootstrap(): void {
     } catch {
       logger.warn("settings", "The existing API key needs an available OS keychain; the saved setting was retained.")
     }
-    if (process.platform === "darwin") app.dock?.hide()
     installSystemAudioHandler()
     const saveDeepgramKey = (input: string) => {
       const key = input.trim()
