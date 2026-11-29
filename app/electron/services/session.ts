@@ -1,5 +1,4 @@
 import { EventEmitter } from "node:events"
-import { relayIdentity } from "./relayAuth"
 import {
   getLanguage,
   segmentLabel,
@@ -15,18 +14,16 @@ import { DeepgramSocket } from "./deepgram"
 import type { AsrModel } from "./asrModel"
 import { LocalAsrSocket, type RefineOptions } from "./localAsr"
 import type { MeetingStore } from "./meetings"
-import type { ReportGenerator } from "./reports"
 import type { SettingsStore } from "./settings"
 import { t } from "../../shared/i18n"
 
 interface Deps {
   settings: SettingsStore
   meetings: MeetingStore
-  reports: ReportGenerator
-  /** The on-device model; without it the session always uses the cloud. */
+  /** Optional on-device transcription model used when local ASR is explicitly selected. */
   asrModel?: AsrModel
-  /** Whether the account's plan includes cloud transcription (Unlimited); otherwise the setting is ignored. */
-  cloudTranscription?: () => boolean
+  /** Returns the decrypted Deepgram API key from secure local storage. */
+  getDeepgramKey?: () => string
   /** The second pass for a meeting language, when its model is on disk (refine.ts); on-device sessions only. */
   refine?: (language: LanguageCode) => RefineOptions | null
   /** Injectable for tests. */
@@ -37,7 +34,7 @@ interface Deps {
   onDiscarded?: () => void
 }
 
-/** What the session needs from a transcription engine (Deepgram over the relay, or on-device Nemotron). */
+/** What the session needs from a transcription engine (direct Deepgram, or on-device Nemotron). */
 export interface TranscriptionSocket extends EventEmitter {
   readonly isOpen: boolean
   /** Takes the capture's stereo stream (left = microphone, right = system audio) and transcribes each side. */
@@ -158,13 +155,10 @@ export class RecordingSession extends EventEmitter {
     this.setStatus("idle")
 
     if (!meeting) return null
-    // Kept on this computer: no report (it would send the transcript to the AI) and never synced (cloud.ts).
-    const local = this.deps.settings.get().keepMeetingsLocal
-    const saved: Meeting = local ? { ...meeting, status: "completed", localOnly: true } : meeting
+    // This build is a one-session local workspace: transcripts stay on this device and no report is generated.
+    const saved: Meeting = { ...meeting, status: "completed", localOnly: true }
     this.deps.meetings.save(saved)
     this.deps.onFinished?.(saved)
-    // Report generation runs in the background; the meeting syncs to the web dashboard when it's done.
-    if (!local) void this.deps.reports.generate(saved.id).catch((err) => console.error("[session] report failed:", err))
     return saved
   }
 
@@ -229,23 +223,20 @@ export class RecordingSession extends EventEmitter {
   private engineChoice() {
     const settings = this.deps.settings.get()
     const language = getLanguage(settings.audioLanguage)
-    // Cloud transcription runs through Meetingly's server and is part of Unlimited: on any other plan (or with
-    // only an own key) the session stays on this computer, whatever the setting says.
-    const cloudAllowed = (this.deps.cloudTranscription?.() ?? true) && !(settings.ownKey !== null && !settings.cloud)
-    const local = Boolean(this.deps.asrModel) && (settings.transcriptionEngine === "local" || !cloudAllowed || settings.keepMeetingsLocal)
-    return { language, local, key: `${language.code}:${local ? "local" : "cloud"}` }
+    // The selected engine is explicit: Deepgram requires the user's key; local mode uses the on-device model.
+    const local = settings.transcriptionEngine === "local"
+    return { language, local, key: language.code + ":" + (local ? "local" : "deepgram") }
   }
 
   private async openSocket(): Promise<void> {
     this.socket?.removeAllListeners()
     this.socket?.close()
     const { language, local, key } = this.engineChoice()
-    const deviceId = this.deps.settings.deviceId()
     const socket: TranscriptionSocket = this.deps.createSocket
-      ? this.deps.createSocket(deviceId, language.deepgram)
+      ? this.deps.createSocket(this.deps.settings.deviceId(), language.deepgram)
       : local
         ? new LocalAsrSocket({ language: language.asr, model: this.deps.asrModel!, refine: this.deps.refine?.(language.code) ?? null })
-        : new DeepgramSocket({ deviceId, language: language.deepgram, headers: relayIdentity(this.deps.settings) })
+        : new DeepgramSocket({ apiKey: this.deps.getDeepgramKey?.() ?? "", language: language.deepgram })
     this.socket = socket
     this.engineKey = key
     this.opening = true

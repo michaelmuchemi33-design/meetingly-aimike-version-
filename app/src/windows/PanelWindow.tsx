@@ -1,15 +1,13 @@
 import { useEffect, useRef, useState } from "react"
-import { Camera, Check, CircleHelp, Copy, Eraser, ExternalLink, FolderOpen, KeyRound, ListChecks, MessageSquareQuote, MessageSquareReply, Mic, PanelLeft, RefreshCw, SendHorizontal, Volume2, X } from "lucide-react"
+import { Camera, Check, Copy, Eraser, FolderOpen, ImagePlus, KeyRound, MessageSquareReply, Mic, SendHorizontal, Volume2, X } from "lucide-react"
 import {
   ANSWER_LENGTHS,
   AUDIO_SOURCE_LABELS,
   AUTO_ANSWER_LABELS,
-  autoAnswerAllowed,
   LANGUAGES,
   OWN_KEY_PRESETS,
-  QUICK_ACTIONS,
+  TRANSCRIPTION_ENGINE_LABELS,
   segmentLabel,
-  suggestionsVisible,
   type AnswerLength,
   type AudioSource,
   type AutoAnswerMode,
@@ -18,26 +16,24 @@ import {
   type LanguageCode,
   type OwnKeyView,
   type PanelTab,
-  type PlanState,
-  type QuickActionId,
   type SettingsView,
-  type SuggestionsState
+  type TranscriptionEngine,
 } from "@shared/types"
 import { t } from "@shared/i18n"
 import { api, shortcutLabel } from "@/lib/api"
 import { useAudioCapture, useLiveTranscript, type Interim, type TranscriptLine } from "@/lib/capture"
-import { useCloudState, useEvent, usePlanState, useSessionState, useSettings, useSuggestions } from "@/lib/hooks"
+import { useEvent, useSessionState, useSettings } from "@/lib/hooks"
 import { listAudioInputs, type AudioInputDevice, type AudioLevels } from "@/lib/audio"
 import { cn, copyText } from "@/lib/utils"
 import { markdownToPlain } from "@/lib/plain-text"
 import { Button } from "@/components/ui/button"
-import { Select, Toggle } from "@/components/ui/fields"
+import { Select } from "@/components/ui/fields"
 import { Markdown } from "@/components/Markdown"
+import { buildPracticeQuestionPrompt, buildPracticeReviewPrompt, type PracticeQuestionType } from "@/lib/interview-practice"
 
 /**
- * The panel attached under the toolbar: answers, the live transcript and settings as tabs, with
- * suggested questions on the left while listening. It also owns audio capture, which keeps
- * running on every tab and while hidden.
+ * The panel attached under the toolbar: answers, live transcript and local settings.
+ * It owns audio capture, which keeps running on every tab and while hidden.
  */
 export function PanelWindow() {
   const session = useSessionState()
@@ -45,8 +41,6 @@ export function PanelWindow() {
   const [tab, setTab] = useState<PanelTab>("answers")
   const capture = useAudioCapture(session)
   const transcript = useLiveTranscript(session)
-  const suggestions = useSuggestions()
-  const plan = usePlanState()
 
   useEffect(() => {
     void api.invoke("windows:state").then((s) => setTab(s.panelTab))
@@ -64,10 +58,9 @@ export function PanelWindow() {
     setTab(next)
     void api.invoke("panel:set-tab", next)
   }
-  // Hands-free answering needs Pro or Unlimited (or the user's own key); Free answers with the Answer button.
-  const autoAllowed = autoAnswerAllowed(plan)
+  // Direct provider credentials replace all account and subscription checks.
+  const autoAllowed = Boolean(settings?.ownKey)
   const handsFree = autoAllowed && settings ? settings.autoAnswer !== "off" : false
-  const rail = suggestionsVisible(settings, session.status)
   const dragToolbar = useDragToolbar()
 
   return (
@@ -83,29 +76,10 @@ export function PanelWindow() {
             <TabButton active={tab === "settings"} onClick={() => choose("settings")}>{t("Settings")}</TabButton>
           </div>
           <div className="no-drag ml-auto flex items-center gap-0.5">
-            {session.status !== "idle" && settings && (
-              <Button
-                variant={rail ? "secondary" : "ghost"}
-                size="icon-sm"
-                className="h-7 w-7"
-                onClick={() => void update({ suggestions: !settings.suggestions })}
-                title={rail ? t("Hide suggested questions") : t("Show suggested questions")}
-              >
-                <PanelLeft className="h-3.5 w-3.5" />
-              </Button>
-            )}
-            {tab === "answers" && !autoAllowed ? (
+            {tab === "answers" ? (
               <button
                 type="button"
-                onClick={() => void api.invoke(plan.status === "signed-out" ? "cloud:link-start" : "plan:upgrade").catch(() => {})}
-                title={t("Lite and Pro answer questions from the meeting automatically. On Free, press Answer when a question is heard.")}
-                className="h-6 rounded-full px-2 text-[11px] font-medium text-white/55 transition-colors hover:bg-white/10 hover:text-white"
-              >
-                {t("Auto-answer")} <span className="ml-0.5 rounded bg-sky-500/20 px-1 text-[10px] text-sky-200">Lite</span>
-              </button>
-            ) : tab === "answers" ? (
-              <button
-                type="button"
+                disabled={!autoAllowed}
                 onClick={() => update({ autoAnswer: handsFree ? "off" : "questions" })}
                 title={handsFree ? t("Questions heard in the meeting are answered automatically. Click to turn off.") : t("Click to answer questions from the meeting automatically.")}
                 className={cn(
@@ -126,19 +100,15 @@ export function PanelWindow() {
         {settings && settings.shortcutConflicts.length > 0 && (
           <div className="flex items-center gap-2 border-b border-amber-400/20 bg-amber-500/10 px-2.5 py-1 text-[11px] text-amber-200">
             <span className="min-w-0 flex-1 truncate">
-              {t("Another app already uses {keys}. Pick other keys on the web dashboard.", { keys: settings.shortcutConflicts.map((a) => shortcutLabel(settings.shortcuts[a])).join(", ") })}
+              {t("Another app already uses {keys}. Change the shortcut in your operating system settings.", { keys: settings.shortcutConflicts.map((a) => shortcutLabel(settings.shortcuts[a])).join(", ") })}
             </span>
-            <button type="button" className="no-drag shrink-0 font-medium text-amber-100 hover:text-white" onClick={() => void api.invoke("cloud:open-web")}>
-              {t("Open")}
-            </button>
           </div>
         )}
         <div className="flex min-h-0 flex-1">
-          {rail && <Suggestions state={suggestions} plan={plan} onOff={() => void update({ suggestions: false })} />}
           <div className="flex min-w-0 flex-1 flex-col">
             {/* Both tabs stay mounted: a reply keeps streaming and scroll positions survive tab switches. */}
             <div className={cn("min-h-0 flex-1 flex-col", tab === "answers" ? "flex" : "hidden")}>
-              <Answers listening={session.status !== "idle"} handsFree={handsFree} autoAllowed={autoAllowed} plan={plan} />
+              <Answers listening={session.status !== "idle"} handsFree={handsFree} autoAllowed={autoAllowed} />
             </div>
             <div className={cn("min-h-0 flex-1 flex-col", tab === "transcript" ? "flex" : "hidden")}>
               <Transcript
@@ -151,11 +121,9 @@ export function PanelWindow() {
                 onSource={(s) => void update({ audioSource: s })}
                 deviceId={settings?.audioDeviceId ?? ""}
                 onDevice={(id) => void update({ audioDeviceId: id })}
-                suggestions={settings?.suggestions ?? false}
-                onSuggestions={(on) => void update({ suggestions: on })}
               />
             </div>
-            {tab === "settings" && settings && <SettingsTab settings={settings} update={update} plan={plan} autoAllowed={autoAllowed} />}
+            {tab === "settings" && settings && <SettingsTab settings={settings} update={update} autoAllowed={autoAllowed} />}
           </div>
         </div>
       </div>
@@ -215,92 +183,28 @@ function TabButton({ active, onClick, children }: { active: boolean; onClick: ()
   )
 }
 
-const ACTION_ICONS: Record<QuickActionId, React.ReactNode> = {
-  say: <MessageSquareQuote className="h-3 w-3" />,
-  ask: <CircleHelp className="h-3 w-3" />,
-  recap: <ListChecks className="h-3 w-3" />
-}
-
-/** Questions drawn from the conversation, then fixed quick actions; a click answers in the Answers tab. */
-function Suggestions({ state, plan, onOff }: { state: SuggestionsState; plan: PlanState; onOff: () => void }) {
-  const [busy, setBusy] = useState(false)
-  useEvent("chat:busy", setBusy)
-  const use = (id: string) => void api.invoke("suggestions:use", id).catch(() => {})
-
-  return (
-    <aside className="flex w-[200px] shrink-0 flex-col border-r border-white/10 bg-white/[0.02]">
-      <div className="flex h-7 shrink-0 items-center gap-1 pl-2.5 pr-1">
-        <span className="flex-1 text-[10.5px] font-medium uppercase tracking-wide text-white/35">{t("Suggested")}</span>
-        <span className="flex items-center px-1" title={t("Turn off suggested questions: nothing is sent to the AI for them.")}>
-          <Toggle size="sm" checked onChange={onOff} label={t("Suggested questions")} />
-        </span>
-        <button
-          type="button"
-          onClick={() => void api.invoke("suggestions:refresh").catch(() => {})}
-          disabled={state.updating}
-          title={t("Refresh from the conversation")}
-          className="rounded p-1 text-white/35 transition-colors hover:bg-white/10 hover:text-white/80 disabled:hover:bg-transparent"
-        >
-          <RefreshCw className={cn("h-3 w-3", state.updating && "animate-spin")} />
-        </button>
-      </div>
-      {state.topic && (
-        <p className="truncate px-2.5 pb-1 text-[11px] text-sky-200/55" title={state.topic}>
-          {state.topic}
-        </p>
-      )}
-      <div className="scroll min-h-0 flex-1 space-y-0.5 px-1 pb-1">
-        {state.items.length === 0 ? (
-          <p className="px-1.5 py-1 text-[11px] leading-snug text-white/35">
-            {plan.used && plan.limits && plan.used.listening >= plan.limits.listening
-              ? plan.plan === "unlimited"
-                ? t("Paused for today: the daily limit is used.")
-                : t("Paused for today: upgrade for more.")
-              : state.updating
-                ? t("Reading the conversation…")
-                : t("Questions show up here as the conversation goes.")}
-          </p>
-        ) : (
-          state.items.map((s) => (
-            <button
-              key={s.id}
-              type="button"
-              disabled={busy}
-              onClick={() => use(s.id)}
-              title={s.text}
-              className="line-clamp-3 w-full animate-fade-in rounded-md px-1.5 py-1 text-left text-[12px] leading-snug text-white/85 transition-colors hover:bg-white/[0.07] hover:text-white disabled:opacity-45"
-            >
-              {s.text}
-            </button>
-          ))
-        )}
-      </div>
-      <div className="space-y-px border-t border-white/10 p-1">
-        {QUICK_ACTIONS.map((a) => (
-          <button
-            key={a.id}
-            type="button"
-            disabled={busy}
-            onClick={() => use(a.id)}
-            className="flex w-full items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-[11.5px] text-white/60 transition-colors hover:bg-white/[0.07] hover:text-white disabled:opacity-45"
-          >
-            <span className="text-white/40">{ACTION_ICONS[a.id]}</span>
-            {t(a.label)}
-          </button>
-        ))}
-      </div>
-    </aside>
-  )
-}
-
-function Answers({ listening, handsFree, autoAllowed, plan }: { listening: boolean; handsFree: boolean; autoAllowed: boolean; plan: PlanState }) {
+function Answers({ listening, handsFree, autoAllowed }: { listening: boolean; handsFree: boolean; autoAllowed: boolean }) {
   const [history, setHistory] = useState<ChatMessage[]>([])
   const [stream, setStream] = useState<ChatChunk | null>(null)
   const [busy, setBusy] = useState(false)
   const [input, setInput] = useState("")
   const [heard, setHeard] = useState<string | null>(null)
+  const [voiceRecording, setVoiceRecording] = useState(false)
+  const [voiceSending, setVoiceSending] = useState(false)
+  const [voiceError, setVoiceError] = useState<string | null>(null)
+  const [cameraOpen, setCameraOpen] = useState(false)
+  const [cameraBusy, setCameraBusy] = useState(false)
   const listRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
+  const imageInputRef = useRef<HTMLInputElement>(null)
+  const videoRef = useRef<HTMLVideoElement>(null)
+  const voiceRecorderRef = useRef<MediaRecorder | null>(null)
+  const voiceHeldRef = useRef(false)
+  const voiceStreamRef = useRef<MediaStream | null>(null)
+  const voiceChunksRef = useRef<Blob[]>([])
+  const voiceReplyNextRef = useRef(false)
+  const speechPlayerRef = useRef<HTMLAudioElement | null>(null)
+  const cameraStreamRef = useRef<MediaStream | null>(null)
 
   useEffect(() => {
     void api.invoke("chat:history").then(setHistory)
@@ -310,6 +214,21 @@ function Answers({ listening, handsFree, autoAllowed, plan }: { listening: boole
   useEvent("chat:message", (m) => {
     setHistory((h) => [...h, m])
     setStream(null)
+    if (m.role === "assistant" && m.kind === "text" && voiceReplyNextRef.current) {
+      voiceReplyNextRef.current = false
+      void (async () => {
+        try {
+          const audioBase64 = await api.invoke("audio:speak", markdownToPlain(m.text))
+          speechPlayerRef.current?.pause()
+          const player = new Audio("data:audio/mpeg;base64," + audioBase64)
+          speechPlayerRef.current = player
+          await player.play()
+        } catch (err) {
+          setVoiceError(invokeError(err))
+        }
+      })()
+    }
+    if (m.role === "assistant" && m.kind === "error") voiceReplyNextRef.current = false
   })
   useEvent("chat:chunk", (c) => setStream((s) => (s && s.id === c.id ? { id: c.id, text: s.text + c.text } : c)))
   useEvent("chat:busy", setBusy)
@@ -330,6 +249,171 @@ function Answers({ listening, handsFree, autoAllowed, plan }: { listening: boole
     setInput("")
     void api.invoke("chat:send", text)
     inputRef.current?.focus()
+  }
+
+  const stopCamera = () => {
+    cameraStreamRef.current?.getTracks().forEach((track) => track.stop())
+    cameraStreamRef.current = null
+    setCameraOpen(false)
+  }
+
+  const sendImageBlob = async (blob: Blob, prompt = "Describe this image. Read any visible text and explain the important details.") => {
+    if (busy) return
+    setVoiceError(null)
+    setCameraBusy(true)
+    try {
+      const jpeg = await compressImage(blob)
+      if (jpeg.size > 5 * 1024 * 1024) throw new Error("Image is too large after compression. Choose a smaller image.")
+      const imageBase64 = await blobToBase64(jpeg)
+      await api.invoke("chat:image", { imageBase64, prompt })
+    } catch (err) {
+      setVoiceError(invokeError(err))
+    } finally {
+      setCameraBusy(false)
+    }
+  }
+
+  const startCamera = async () => {
+    if (cameraOpen) return
+    setVoiceError(null)
+    try {
+      if (!navigator.mediaDevices?.getUserMedia) throw new Error("Camera access is not available in this app.")
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } },
+        audio: false
+      })
+      cameraStreamRef.current = stream
+      setCameraOpen(true)
+    } catch (err) {
+      setVoiceError(invokeError(err))
+    }
+  }
+
+  const captureCamera = async () => {
+    const video = videoRef.current
+    if (!video || !video.videoWidth || !video.videoHeight) {
+      setVoiceError("The camera is still starting. Try again in a moment.")
+      return
+    }
+    const canvas = document.createElement("canvas")
+    const scale = Math.min(1, 1600 / Math.max(video.videoWidth, video.videoHeight))
+    canvas.width = Math.max(1, Math.round(video.videoWidth * scale))
+    canvas.height = Math.max(1, Math.round(video.videoHeight * scale))
+    const context = canvas.getContext("2d")
+    if (!context) {
+      setVoiceError("Could not capture a frame from the camera.")
+      return
+    }
+    context.drawImage(video, 0, 0, canvas.width, canvas.height)
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.82))
+    stopCamera()
+    if (blob) await sendImageBlob(blob)
+    else setVoiceError("Could not create the camera photo.")
+  }
+
+  const startVoice = async () => {
+    if (busy || voiceRecording || voiceSending) return
+    voiceHeldRef.current = true
+    setVoiceError(null)
+    try {
+      if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+        throw new Error("Microphone recording is not supported on this device.")
+      }
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+      })
+      if (!voiceHeldRef.current) {
+        stream.getTracks().forEach((track) => track.stop())
+        return
+      }
+      voiceStreamRef.current = stream
+      voiceChunksRef.current = []
+      const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus") ? "audio/webm;codecs=opus"
+        : MediaRecorder.isTypeSupported("audio/ogg;codecs=opus") ? "audio/ogg;codecs=opus" : ""
+      const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined)
+      voiceRecorderRef.current = recorder
+      recorder.ondataavailable = (event) => {
+        if (event.data.size) voiceChunksRef.current.push(event.data)
+      }
+      recorder.onerror = () => setVoiceError("Microphone recording failed. Check your microphone permissions.")
+      recorder.onstop = () => {
+        const blob = new Blob(voiceChunksRef.current, { type: recorder.mimeType || "audio/webm" })
+        voiceChunksRef.current = []
+        voiceStreamRef.current?.getTracks().forEach((track) => track.stop())
+        voiceStreamRef.current = null
+        voiceRecorderRef.current = null
+        setVoiceRecording(false)
+        if (!blob.size) return
+        if (blob.size > 10 * 1024 * 1024) {
+          setVoiceError("That recording is too long. Keep voice messages under 60 seconds.")
+          return
+        }
+        setVoiceSending(true)
+        voiceReplyNextRef.current = true
+        void blobToBase64(blob)
+          .then((audioBase64) => api.invoke("chat:voice", { audioBase64, mimeType: blob.type || "audio/webm" }))
+          .then(() => setVoiceError(null))
+          .catch((err) => {
+            voiceReplyNextRef.current = false
+            setVoiceError(invokeError(err))
+          })
+          .finally(() => setVoiceSending(false))
+      }
+      recorder.start()
+      setVoiceRecording(true)
+    } catch (err) {
+      voiceStreamRef.current?.getTracks().forEach((track) => track.stop())
+      voiceStreamRef.current = null
+      setVoiceError(invokeError(err))
+    }
+  }
+
+  const stopVoice = () => {
+    voiceHeldRef.current = false
+    const recorder = voiceRecorderRef.current
+    if (recorder && recorder.state !== "inactive") recorder.stop()
+  }
+
+  const startVoiceRef = useRef(startVoice)
+  const stopVoiceRef = useRef(stopVoice)
+  startVoiceRef.current = startVoice
+  stopVoiceRef.current = stopVoice
+
+  useEffect(() => {
+    const keyDown = (event: KeyboardEvent) => {
+      if (event.ctrlKey && event.code === "KeyL" && !event.repeat) {
+        event.preventDefault()
+        void startVoiceRef.current()
+      }
+    }
+    const keyUp = (event: KeyboardEvent) => {
+      if (event.code === "KeyL" || event.key === "Control") stopVoiceRef.current()
+    }
+    const blur = () => stopVoiceRef.current()
+    window.addEventListener("keydown", keyDown)
+    window.addEventListener("keyup", keyUp)
+    window.addEventListener("blur", blur)
+    return () => {
+      window.removeEventListener("keydown", keyDown)
+      window.removeEventListener("keyup", keyUp)
+      window.removeEventListener("blur", blur)
+      stopVoiceRef.current()
+      cameraStreamRef.current?.getTracks().forEach((track) => track.stop())
+      speechPlayerRef.current?.pause()
+    }
+  }, [])
+
+  useEffect(() => {
+    if (cameraOpen && videoRef.current && cameraStreamRef.current) {
+      videoRef.current.srcObject = cameraStreamRef.current
+      void videoRef.current.play().catch(() => {})
+    }
+  }, [cameraOpen])
+
+  const onImagePicked = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0]
+    event.target.value = ""
+    if (file) void sendImageBlob(file)
   }
 
   return (
@@ -366,7 +450,28 @@ function Answers({ listening, handsFree, autoAllowed, plan }: { listening: boole
         </div>
       )}
 
-      <PlanBar plan={plan} />
+      {cameraOpen && (
+        <div className="border-t border-white/10 bg-black/40 p-2">
+          <video ref={videoRef} muted playsInline className="mx-auto max-h-44 w-full rounded-md bg-black object-contain" />
+          <div className="mt-1.5 flex items-center justify-between gap-2">
+            <span className="text-[10px] text-white/45">Camera preview is active. Capture only when ready.</span>
+            <div className="flex gap-1">
+              <button type="button" onClick={() => void captureCamera()} disabled={cameraBusy || busy} className="rounded-md bg-sky-500 px-2.5 py-1 text-[11px] font-medium text-white disabled:opacity-50">Capture photo</button>
+              <button type="button" onClick={stopCamera} className="rounded-md bg-white/10 px-2.5 py-1 text-[11px] text-white/80">Close</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {(voiceRecording || voiceSending || voiceError) && (
+        <div className="flex items-center gap-2 border-t border-white/10 px-2.5 py-1 text-[10.5px]">
+          {voiceRecording ? <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-rose-400" /> : null}
+          <span className={cn("min-w-0 flex-1", voiceError ? "text-amber-200" : "text-white/50")}>
+            {voiceError || (voiceRecording ? "Recording — release Ctrl+L or the microphone button to send" : voiceSending ? "Transcribing your voice…" : "")}
+          </span>
+          {voiceError && <button type="button" className="text-white/45" onClick={() => setVoiceError(null)}>Dismiss</button>}
+        </div>
+      )}
+      <ProviderBar />
 
       <form
         className="flex items-center gap-1 border-t border-white/10 p-1.5"
@@ -375,15 +480,30 @@ function Answers({ listening, handsFree, autoAllowed, plan }: { listening: boole
           send(input)
         }}
       >
-        <Button type="button" variant="ghost" size="icon-sm" title={t("Analyze my screen")} disabled={busy} onClick={() => void api.invoke("chat:screenshot").catch(() => {})}>
+        <input ref={imageInputRef} type="file" accept="image/*" className="hidden" onChange={onImagePicked} />
+        <button type="button" title="Attach an image" disabled={busy || cameraBusy} onClick={() => imageInputRef.current?.click()} className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-white/55 hover:bg-white/10 hover:text-white disabled:opacity-40">
+          <ImagePlus className="h-3.5 w-3.5" />
+        </button>
+        <button type="button" title="Open webcam preview" disabled={busy || cameraBusy || cameraOpen} onClick={() => void startCamera()} className="grid h-7 w-7 shrink-0 place-items-center rounded-md text-white/55 hover:bg-white/10 hover:text-white disabled:opacity-40">
           <Camera className="h-3.5 w-3.5" />
-        </Button>
+        </button>
+        <button
+          type="button"
+          title="Hold to talk. With Meetingly focused, hold Ctrl+L; release to send."
+          disabled={busy || voiceSending}
+          onPointerDown={(event) => { event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); void startVoiceRef.current() }}
+          onPointerUp={(event) => { if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId); stopVoiceRef.current() }}
+          onPointerCancel={() => stopVoiceRef.current()}
+          className={cn("grid h-7 w-7 shrink-0 place-items-center rounded-md transition-colors disabled:opacity-40", voiceRecording ? "bg-rose-500 text-white" : "text-white/55 hover:bg-white/10 hover:text-white")}
+        >
+          <Mic className="h-3.5 w-3.5" />
+        </button>
         <input
           ref={inputRef}
           value={input}
           onChange={(e) => setInput(e.target.value)}
           disabled={busy}
-          placeholder={busy ? t("Waiting for reply…") : t("Type a message")}
+          placeholder={busy ? "Waiting for reply…" : "Type, or hold Ctrl+L to speak"}
           className="h-7 min-w-0 flex-1 rounded-md border border-white/[0.12] bg-white/5 px-2.5 text-[13px] text-white placeholder:text-white/35 focus:border-white/35 focus:outline-none"
         />
         <Button type="button" variant="ghost" size="icon-sm" onClick={() => api.invoke("chat:clear")} title={t("Clear conversation")} disabled={history.length === 0}>
@@ -397,16 +517,37 @@ function Answers({ listening, handsFree, autoAllowed, plan }: { listening: boole
   )
 }
 
-/**
- * The account line under the answers. Signed out: sign up or sign in happens in the browser, which links
- * this computer (the code shown here must match the one on the page). Free and Pro: answers left today.
- * Nothing on Unlimited. The own-key form opens from the tray menu ("Use your own API key…").
- */
-function PlanBar({ plan }: { plan: PlanState }) {
-  const cloud = useCloudState()
+async function blobToBase64(blob: Blob): Promise<string> {
+  const bytes = new Uint8Array(await blob.arrayBuffer())
+  let binary = ""
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, Math.min(i + 0x8000, bytes.length)))
+  }
+  return btoa(binary)
+}
+
+async function compressImage(source: Blob): Promise<Blob> {
+  const bitmap = await createImageBitmap(source)
+  try {
+    const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height))
+    const canvas = document.createElement("canvas")
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale))
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale))
+    const context = canvas.getContext("2d")
+    if (!context) throw new Error("Could not prepare the selected image.")
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+    const output = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.82))
+    if (!output) throw new Error("Could not encode the selected image.")
+    return output
+  } finally {
+    bitmap.close()
+  }
+}
+
+/** Local provider status and the OpenRouter key editor; no user account is required. */
+function ProviderBar() {
   const [settings] = useSettings()
   const [ownKeyForm, setOwnKeyForm] = useState(false)
-  // Opened from the tray; the pending flag covers a panel that wasn't loaded yet when the tray asked.
   useEffect(() => {
     void api.invoke("ownkey:pending").then((pending) => pending && setOwnKeyForm(true))
   }, [])
@@ -415,73 +556,22 @@ function PlanBar({ plan }: { plan: PlanState }) {
     void api.invoke("ownkey:pending")
   })
   if (ownKeyForm) return <OwnKeyForm current={settings?.ownKey ?? null} onClose={() => setOwnKeyForm(false)} />
-  if (cloud.status === "linking" && cloud.code) {
-    return (
-      <div className="flex items-center gap-2 border-t border-white/10 bg-sky-500/10 px-2.5 py-1.5 text-[11.5px] text-sky-100">
-        <span className="min-w-0 flex-1 leading-snug">
-          {t("Confirm this code in your browser:")} <span className="selectable font-mono font-semibold tracking-[0.2em] text-white">{cloud.code}</span>
-        </span>
-        <Button variant="ghost" size="sm" className="h-6 px-2 text-[11px]" onClick={() => void api.invoke("cloud:link-start").catch(() => {})}>
-          {t("Open the page again")}
-        </Button>
-        <Button variant="ghost" size="sm" className="h-6 px-2 text-[11px]" onClick={() => void api.invoke("cloud:link-cancel")}>
-          {t("Cancel")}
-        </Button>
-      </div>
-    )
-  }
-  if (plan.status === "own-key" && settings?.ownKey) {
-    return (
-      <div className="flex items-center gap-1.5 border-t border-white/10 px-2.5 py-1 text-[11px] text-white/45">
-        <KeyRound className="h-3 w-3 shrink-0" />
-        <span className="min-w-0 flex-1 truncate" title={settings.ownKey.baseUrl}>
-          {t("Your own key: {model} at {host}", { model: settings.ownKey.model, host: hostOf(settings.ownKey.baseUrl) })}
-        </span>
-        <button type="button" className="font-medium text-sky-300 hover:text-sky-200" onClick={() => setOwnKeyForm(true)}>
-          {t("Change")}
-        </button>
-        <button type="button" className="font-medium text-white/55 hover:text-white" onClick={() => void api.invoke("ownkey:clear").catch(() => {})}>
-          {t("Stop using")}
-        </button>
-      </div>
-    )
-  }
-  if (plan.status === "signed-out") {
-    return (
-      <div className="border-t border-white/10 bg-sky-500/10 px-2.5 py-1.5">
-        <div className="flex items-center gap-2">
-          <span className="min-w-0 flex-1 text-[11.5px] leading-snug text-sky-100">{t("Create a free account to get AI answers: 50 a day, no card.")}</span>
-          <Button variant="ghost" size="sm" className="h-6 px-2 text-[11px] text-sky-100" onClick={() => void api.invoke("cloud:link-start").catch(() => {})}>
-            {t("Sign in")}
-          </Button>
-          <Button variant="primary" size="sm" className="h-6 px-2.5 text-[11px]" onClick={() => void api.invoke("cloud:link-start").catch(() => {})}>
-            {t("Sign up free")}
-          </Button>
-        </div>
-        {cloud.error && <p className="mt-1 text-[11px] text-amber-200">{cloud.error}</p>}
-      </div>
-    )
-  }
-  if (plan.status !== "ok" || plan.plan === "unlimited" || !plan.used || !plan.limits) return null
-  const left = Math.max(0, plan.limits.answers - plan.used.answers)
   return (
     <div className="flex items-center gap-1.5 border-t border-white/10 px-2.5 py-1 text-[11px] text-white/45">
-      <span className={cn("min-w-0 flex-1 truncate", left === 0 && "text-amber-200")}>
-        {left === 0 ? t("No answers left today. They come back at midnight UTC.") : t("{left} of {total} answers left today", { left, total: plan.limits.answers })}
+      <KeyRound className="h-3 w-3 shrink-0" />
+      <span className="min-w-0 flex-1 truncate">
+        {settings?.ownKey ? t("AI provider ready: {model}", { model: settings.ownKey.model }) : t("Connect your OpenRouter key to enable AI answers.")}
       </span>
-      <button type="button" className="font-medium text-sky-300 hover:text-sky-200" onClick={() => void api.invoke("plan:upgrade").catch(() => {})}>
-        {t("Upgrade")}
+      <button type="button" className="font-medium text-sky-300 hover:text-sky-200" onClick={() => setOwnKeyForm(true)}>
+        {settings?.ownKey ? t("Change") : t("Set up")}
       </button>
+      {settings?.ownKey && (
+        <button type="button" className="font-medium text-white/55 hover:text-white" onClick={() => void api.invoke("ownkey:clear").catch(() => {})}>
+          {t("Clear")}
+        </button>
+      )}
     </div>
   )
-}
-
-function hostOf(url: string): string {
-  try {
-    return new URL(url).host
-  } catch {
-    return url
-  }
 }
 
 /** IPC rejections arrive as "Error invoking remote method '…': Error: <message>". */
@@ -491,13 +581,13 @@ function invokeError(err: unknown): string {
 }
 
 /**
- * Answers from your own OpenAI-compatible endpoint instead of Meetingly's server: no account, no limits.
+ * Answers go straight to OpenRouter. This app does not require an account or Meetingly-hosted AI service.
  * The model list loads from the endpoint when it offers one; Save checks everything with one tiny request.
  */
 function OwnKeyForm({ current, onClose }: { current: OwnKeyView | null; onClose: () => void }) {
   const [baseUrl, setBaseUrl] = useState<string>(current?.baseUrl ?? OWN_KEY_PRESETS[0].baseUrl)
   const [key, setKey] = useState("")
-  const [model, setModel] = useState(current?.model ?? "")
+  const [model, setModel] = useState(current?.model ?? "openrouter/free")
   const [models, setModels] = useState<string[]>([])
   const [modelsNote, setModelsNote] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
@@ -604,11 +694,21 @@ const ANSWER = "rounded-lg bg-[#132238] px-3 py-2 ring-1 ring-inset ring-sky-300
 
 function Message({ message }: { message: ChatMessage }) {
   const [copied, setCopied] = useState(false)
+  const [speaking, setSpeaking] = useState(false)
+  const [speechError, setSpeechError] = useState<string | null>(null)
   if (message.role === "user") {
     if (message.kind === "auto") {
       return (
         <p className="selectable px-1 pt-1 text-[11.5px] leading-snug text-white/55">
           <span className="mr-1.5 text-[10.5px] font-medium text-white/35">{t("Heard")}</span>
+          {message.text}
+        </p>
+      )
+    }
+    if (message.kind === "image") {
+      return (
+        <p className="selectable ml-10 flex items-center gap-1.5 rounded-lg bg-white/[0.08] px-3 py-1.5 text-[12.5px] text-white/90">
+          <Camera className="h-3.5 w-3.5 shrink-0 text-sky-300" />
           {message.text}
         </p>
       )
@@ -621,20 +721,50 @@ function Message({ message }: { message: ChatMessage }) {
       setTimeout(() => setCopied(false), 1200)
     }
   }
+  const readAloud = async () => {
+    setSpeaking(true)
+    setSpeechError(null)
+    try {
+      const audioBase64 = await api.invoke("audio:speak", markdownToPlain(message.text))
+      const audio = new Audio("data:audio/mpeg;base64," + audioBase64)
+      audio.onended = () => setSpeaking(false)
+      audio.onerror = () => {
+        setSpeaking(false)
+        setSpeechError(t("Audio playback failed."))
+      }
+      await audio.play()
+    } catch (err) {
+      setSpeaking(false)
+      setSpeechError(invokeError(err))
+    }
+  }
   return (
     <div className={cn("group relative", message.kind === "error" ? "rounded-lg bg-rose-500/15 px-3 py-2 text-rose-200" : ANSWER)}>
-      {message.kind === "screenshot" && <div className="mb-0.5 flex items-center gap-1 text-[10.5px] text-sky-200/50"><Camera className="h-3 w-3" /> {t("Screen")}</div>}
+      {(message.kind === "screenshot" || message.kind === "image") && <div className="mb-0.5 flex items-center gap-1 text-[10.5px] text-sky-200/50"><Camera className="h-3 w-3" /> {message.kind === "image" ? "Image" : t("Screen")}</div>}
       {message.kind === "error" ? <p className="selectable text-[12.5px]">{message.text}</p> : <Markdown text={message.text} />}
       {message.kind !== "error" && (
-        <button
-          type="button"
-          onClick={copy}
-          title={t("Copy")}
-          className="absolute right-1 top-1 rounded p-1 text-white/40 opacity-0 transition-opacity hover:bg-white/10 hover:text-white group-hover:opacity-100"
-        >
-          {copied ? <Check className="h-3 w-3 text-emerald-300" /> : <Copy className="h-3 w-3" />}
-        </button>
+        <div className="absolute right-1 top-1 flex items-center gap-0.5 opacity-70 transition-opacity group-hover:opacity-100">
+          <button
+            type="button"
+            onClick={() => void readAloud()}
+            disabled={speaking}
+            title={t("Read answer aloud with Deepgram")}
+            aria-label={t("Read answer aloud")}
+            className="rounded p-1 text-white/55 hover:bg-white/10 hover:text-white disabled:opacity-50"
+          >
+            <Volume2 className={cn("h-3 w-3", speaking && "animate-pulse text-sky-300")} />
+          </button>
+          <button
+            type="button"
+            onClick={() => void copy()}
+            title={t("Copy")}
+            className="rounded p-1 text-white/40 hover:bg-white/10 hover:text-white"
+          >
+            {copied ? <Check className="h-3 w-3 text-emerald-300" /> : <Copy className="h-3 w-3" />}
+          </button>
+        </div>
       )}
+      {speechError && <p className="mt-1 text-[10px] text-amber-200/80">{speechError}</p>}
     </div>
   )
 }
@@ -674,11 +804,8 @@ function Transcript(props: {
   onSource: (s: AudioSource) => void
   deviceId: string
   onDevice: (id: string) => void
-  /** Suggested questions while listening; off sends nothing to the AI for them. */
-  suggestions: boolean
-  onSuggestions: (on: boolean) => void
 }) {
-  const { status, connected, source, notice, lines, interim, onSource, deviceId, onDevice, suggestions, onSuggestions } = props
+  const { status, connected, source, notice, lines, interim, onSource, deviceId, onDevice } = props
   const ref = useRef<HTMLDivElement>(null)
   const [copied, setCopied] = useState(false)
   const live = [interim.them, interim.you, interim.other].filter(Boolean).join(" ")
@@ -720,13 +847,6 @@ function Transcript(props: {
           {(Object.keys(AUDIO_SOURCE_LABELS) as AudioSource[]).map((s) => <option key={s} value={s}>{t(AUDIO_SOURCE_LABELS[s])}</option>)}
         </Select>
         {source !== "system" && <MicPicker value={deviceId} onChange={onDevice} />}
-        <label
-          className="flex shrink-0 cursor-pointer items-center gap-1.5 px-1.5 text-[11px] text-white/55"
-          title={t("Suggested questions while listening. Off: just the transcript, nothing is sent to the AI for suggestions.")}
-        >
-          {t("Suggestions")}
-          <Toggle size="sm" checked={suggestions} onChange={onSuggestions} label={t("Suggested questions")} />
-        </label>
         <Button variant="ghost" size="icon-sm" onClick={copy} disabled={!text} title={t("Copy transcript")}>
           {copied ? <Check className="h-3.5 w-3.5 text-emerald-300" /> : <Copy className="h-3.5 w-3.5" />}
         </Button>
@@ -737,32 +857,173 @@ function Transcript(props: {
 
 const PICK = "h-7 w-[190px] shrink-0 bg-black/30 px-2 py-0 text-[11.5px]"
 
-/**
- * What changes from one meeting to the next, without the browser and without an account. Instructions, shortcuts,
- * the plan and past meetings stay on the web dashboard. Changes here sync to the account like changes made there.
- */
-function SettingsTab({ settings, update, plan, autoAllowed }: {
+/** Provider credentials and interview preparation stay on this device. */
+function SettingsTab({ settings, update, autoAllowed }: {
   settings: SettingsView
   update: (patch: Partial<SettingsView>) => Promise<void>
-  plan: PlanState
   autoAllowed: boolean
 }) {
+  const [interviewDraft, setInterviewDraft] = useState(settings.interviewDetails)
+  const [deepgramDraft, setDeepgramDraft] = useState("")
+  const [savingDeepgram, setSavingDeepgram] = useState(false)
+  const [importingCv, setImportingCv] = useState(false)
+  const [message, setMessage] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  const saveDeepgram = async () => {
+    setSavingDeepgram(true)
+    setError(null)
+    setMessage(null)
+    try {
+      await api.invoke("deepgram:save-key", deepgramDraft)
+      setDeepgramDraft("")
+      setMessage(t("Deepgram key saved securely on this device."))
+    } catch (err) {
+      setError(invokeError(err))
+    } finally {
+      setSavingDeepgram(false)
+    }
+  }
+
+  const importCv = async () => {
+    setImportingCv(true)
+    setError(null)
+    setMessage(null)
+    try {
+      await api.invoke("interview:import-cv")
+      setMessage(t("CV profile imported and saved on this device."))
+    } catch (err) {
+      setError(invokeError(err))
+    } finally {
+      setImportingCv(false)
+    }
+  }
+
+  const buildGuide = async () => {
+    setError(null)
+    setMessage(null)
+    try {
+      await api.invoke("panel:show", "answers")
+      await api.invoke("chat:send", "Build a detailed, practical interview preparation pack using only my saved role brief and CV facts. Include: (1) a concise explanation of the company's likely goals and the role's purpose, based only on supplied information; (2) the 8 most important responsibilities and required competencies; (3) a truthful 45-second and 90-second introduction; (4) an evidence map linking each key requirement to specific CV evidence, or marking it as a gap; (5) 12 likely technical, behavioural and situational questions with accurate, natural example answers; (6) 4 STAR story outlines from real supplied projects; (7) technical topics and concepts to revise; (8) smart questions to ask the interviewer; (9) likely follow-up questions; and (10) a focused final preparation checklist. Do not invent employers, skills, metrics, dates, achievements, products or experience. Clearly label assumptions and unknowns.")
+    } catch (err) {
+      setError(invokeError(err))
+    }
+  }
+
+  const buildScorecard = async () => {
+    setError(null)
+    setMessage(null)
+    try {
+      await api.invoke("panel:show", "answers")
+      await api.invoke("chat:send", "Create an interview role-fit scorecard from my saved job brief and CV. Make a table with: evaluation criterion, priority (must-have / important / helpful), exact evidence from my CV, confidence (strong / partial / not evidenced), and one preparation action. Then identify the top five strengths to demonstrate, the three most important gaps to prepare honestly, and five likely follow-up questions. Do not assign experience or numerical scores without evidence. Use the role brief as the reference point and keep this grounded in the actual role.")
+    } catch (err) {
+      setError(invokeError(err))
+    }
+  }
+
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="scroll min-h-0 flex-1 divide-y divide-white/[0.06] px-2.5">
+        <div className="space-y-2 py-2">
+          <div>
+            <div className="text-[12px] font-semibold text-white/90">{t("Interview preparation")}</div>
+            <p className="text-[10.5px] leading-snug text-white/40">{t("Paste the job description, role, company, interview format and what the interviewer is looking for. This context is stored locally.")}</p>
+          </div>
+          <textarea
+            value={interviewDraft}
+            onChange={(e) => setInterviewDraft(e.target.value)}
+            rows={5}
+            maxLength={12000}
+            placeholder={t("Role and level: … Company and product: … Job description: … Must-have skills: … Responsibilities: … Interview format: … Evaluation criteria: … My relevant experience: …")}
+            className="min-h-[100px] w-full resize-y rounded-md border border-white/10 bg-black/25 px-2.5 py-2 text-[11.5px] leading-relaxed text-white placeholder:text-white/30 focus:border-white/30 focus:outline-none"
+          />
+          <div className="flex items-center gap-2">
+            <span className="min-w-0 flex-1 text-[10px] text-white/35">{t("Used as context for interview practice and meeting questions.")}</span>
+            <Button size="sm" variant="secondary" className="h-7 px-2.5 text-[11px]" onClick={() => void update({ interviewDetails: interviewDraft })}>
+              {t("Save brief")}
+            </Button>
+          </div>
+        </div>
+
+        <div className="space-y-2 py-2">
+          <div className="flex items-center gap-2">
+            <div className="min-w-0 flex-1">
+              <div className="text-[12px] font-semibold text-white/90">{t("Your CV")}</div>
+              <p className="text-[10.5px] leading-snug text-white/40">{t("Import a PDF once. It is sent directly to OpenRouter to extract your experience; the summary is then saved locally.")}</p>
+            </div>
+            <Button size="sm" variant="secondary" className="h-7 shrink-0 px-2.5 text-[11px]" onClick={() => void importCv()} disabled={importingCv || !settings.ownKey}>
+              {importingCv ? t("Reading PDF…") : t("Choose PDF")}
+            </Button>
+          </div>
+          {!settings.ownKey && <p className="text-[10.5px] text-amber-200/80">{t("Set up OpenRouter in the Answers tab before importing your CV.")}</p>}
+          {settings.cvFileName && <p className="truncate text-[10.5px] text-white/55" title={settings.cvFileName}>{t("Imported: {name}", { name: settings.cvFileName })}</p>}
+          {settings.cvSummary && (
+            <div className="max-h-32 overflow-y-auto rounded-md border border-white/10 bg-black/20 p-2 text-[10.5px] leading-relaxed text-white/65 whitespace-pre-wrap">
+              {settings.cvSummary}
+            </div>
+          )}
+          {settings.cvSummary && (
+            <Button size="sm" variant="ghost" className="h-6 px-2 text-[10.5px]" onClick={() => void update({ cvSummary: "", cvFileName: "" })}>
+              {t("Remove CV profile")}
+            </Button>
+          )}
+          <div className="flex flex-wrap gap-1.5">
+            <Button size="sm" variant="primary" className="h-7 px-2.5 text-[11px]" onClick={() => void buildGuide()} disabled={!settings.ownKey || (!settings.cvSummary && !settings.interviewDetails.trim())}>
+              {t("Build detailed prep pack")}
+            </Button>
+            <Button size="sm" variant="secondary" className="h-7 px-2.5 text-[11px]" onClick={() => void buildScorecard()} disabled={!settings.ownKey || (!settings.cvSummary && !settings.interviewDetails.trim())}>
+              {t("Build role-fit scorecard")}
+            </Button>
+          </div>
+        </div>
+
+        <PracticeInterview settings={settings} />
+
+        <div className="space-y-2 py-2">
+          <div>
+            <div className="text-[12px] font-semibold text-white/90">{t("Speech recognition and voice")}</div>
+            <p className="text-[10.5px] leading-snug text-white/40">{t("Your Deepgram key is encrypted with your device keychain. It enables live transcription and read-aloud.")}</p>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <input
+              type="password"
+              value={deepgramDraft}
+              onChange={(e) => setDeepgramDraft(e.target.value)}
+              autoComplete="off"
+              spellCheck={false}
+              placeholder={settings.deepgramKeyConfigured ? t("Key saved — paste a new one to replace") : t("Paste Deepgram API key")}
+              className="h-7 min-w-0 flex-1 rounded border border-white/10 bg-black/25 px-2 text-[11px] text-white placeholder:text-white/30 focus:border-white/30 focus:outline-none"
+            />
+            <Button size="sm" variant="secondary" className="h-7 px-2.5 text-[11px]" disabled={savingDeepgram || !deepgramDraft.trim()} onClick={() => void saveDeepgram()}>
+              {savingDeepgram ? t("Saving…") : t("Save key")}
+            </Button>
+            {settings.deepgramKeyConfigured && (
+              <Button size="sm" variant="ghost" className="h-7 px-2 text-[11px]" onClick={() => void api.invoke("deepgram:clear-key").then(() => setMessage(t("Deepgram key cleared."))).catch((err) => setError(invokeError(err)))}>
+                {t("Clear")}
+              </Button>
+            )}
+          </div>
+          <p className="text-[10px] text-white/35">{settings.deepgramKeyConfigured ? t("Deepgram is configured. New sessions use it when the Deepgram engine is selected.") : t("Select on-device speech recognition in the engine menu to keep audio on this computer.")}</p>
+        </div>
+
+        <SettingRow label={t("Transcription engine")} hint={t("Deepgram uses your API key directly; local speech recognition runs without sending audio online.")}>
+          <Select value={settings.transcriptionEngine} onChange={(e) => void update({ transcriptionEngine: e.target.value as TranscriptionEngine })} className={PICK} aria-label={t("Transcription engine")}>
+            {(Object.keys(TRANSCRIPTION_ENGINE_LABELS) as TranscriptionEngine[]).map((engine) => <option key={engine} value={engine}>{t(TRANSCRIPTION_ENGINE_LABELS[engine])}</option>)}
+          </Select>
+        </SettingRow>
         <SettingRow label={t("Meeting language")} hint={t("The language spoken in the meeting.")}>
           <Select value={settings.audioLanguage} onChange={(e) => void update({ audioLanguage: e.target.value as LanguageCode })} className={PICK} aria-label={t("Meeting language")}>
             {LANGUAGES.map((l) => <option key={l.code} value={l.code}>{l.name}</option>)}
           </Select>
         </SettingRow>
-        <SettingRow label={t("Answer language")} hint={t("For answers and the meeting report.")}>
+        <SettingRow label={t("Answer language")} hint={t("Language for AI answers.")}>
           <Select value={settings.outputLanguage} onChange={(e) => void update({ outputLanguage: e.target.value as LanguageCode })} className={PICK} aria-label={t("Answer language")}>
             {LANGUAGES.map((l) => <option key={l.code} value={l.code}>{l.name}</option>)}
           </Select>
         </SettingRow>
         <SettingRow label={t("Audio source")} hint={t("System audio is the call; the microphone is you.")}>
           <Select value={settings.audioSource} onChange={(e) => void update({ audioSource: e.target.value as AudioSource })} className={PICK} aria-label={t("Audio source")}>
-            {(Object.keys(AUDIO_SOURCE_LABELS) as AudioSource[]).map((s) => <option key={s} value={s}>{t(AUDIO_SOURCE_LABELS[s])}</option>)}
+            {(Object.keys(AUDIO_SOURCE_LABELS) as AudioSource[]).map((source) => <option key={source} value={source}>{t(AUDIO_SOURCE_LABELS[source])}</option>)}
           </Select>
         </SettingRow>
         {settings.audioSource !== "system" && (
@@ -770,46 +1031,143 @@ function SettingsTab({ settings, update, plan, autoAllowed }: {
             <MicPicker value={settings.audioDeviceId} onChange={(id) => void update({ audioDeviceId: id })} className={PICK} />
           </SettingRow>
         )}
-        <SettingRow label={t("Auto-answer")} hint={t("Answers questions heard in the meeting by itself.")}>
-          {autoAllowed ? (
-            <Select value={settings.autoAnswer} onChange={(e) => void update({ autoAnswer: e.target.value as AutoAnswerMode })} className={PICK} aria-label={t("Auto-answer")}>
-              {(Object.keys(AUTO_ANSWER_LABELS) as AutoAnswerMode[]).map((m) => <option key={m} value={m}>{t(AUTO_ANSWER_LABELS[m])}</option>)}
-            </Select>
-          ) : (
-            <button
-              type="button"
-              onClick={() => void api.invoke(plan.status === "signed-out" ? "cloud:link-start" : "plan:upgrade").catch(() => {})}
-              title={t("Lite and Pro answer questions from the meeting automatically. On Free, press Answer when a question is heard.")}
-              className="flex h-7 w-[190px] shrink-0 items-center gap-1.5 rounded-md border border-white/15 px-2 text-left text-[11.5px] text-white/55 transition-colors hover:bg-white/10 hover:text-white"
-            >
-              <span className="text-sky-300">{t("Get Lite")}</span>
-            </button>
-          )}
+        <SettingRow label={t("Auto-answer")} hint={t("In an agreed practice session, the assistant can answer questions picked up from the audio.")}>
+          <Select value={settings.autoAnswer} onChange={(e) => void update({ autoAnswer: e.target.value as AutoAnswerMode })} className={PICK} aria-label={t("Auto-answer")} disabled={!autoAllowed}>
+            {(Object.keys(AUTO_ANSWER_LABELS) as AutoAnswerMode[]).map((mode) => <option key={mode} value={mode}>{t(AUTO_ANSWER_LABELS[mode])}</option>)}
+          </Select>
         </SettingRow>
         <SettingRow label={t("Answer length")}>
           <Select value={settings.answerLength} onChange={(e) => void update({ answerLength: e.target.value as AnswerLength })} className={PICK} aria-label={t("Answer length")}>
-            {(Object.keys(ANSWER_LENGTHS) as AnswerLength[]).map((l) => <option key={l} value={l}>{t(ANSWER_LENGTHS[l].label)}</option>)}
+            {(Object.keys(ANSWER_LENGTHS) as AnswerLength[]).map((length) => <option key={length} value={length}>{t(ANSWER_LENGTHS[length].label)}</option>)}
           </Select>
         </SettingRow>
-        <SettingRow label={t("Suggested questions")} hint={t("Off: just the transcript, nothing is sent to the AI for them.")}>
-          <Toggle checked={settings.suggestions} onChange={(on) => void update({ suggestions: on })} label={t("Suggested questions")} />
-        </SettingRow>
-        <SettingRow label={t("Keep meetings on this computer")} hint={t("No meeting report and no sync to your account. Answers and suggested questions still use the AI.")}>
-          <Toggle checked={settings.keepMeetingsLocal} onChange={(on) => void update({ keepMeetingsLocal: on })} label={t("Keep meetings on this computer")} />
-        </SettingRow>
-        <SettingRow label={t("Stealth mode")} hint={t("Hidden from screen sharing, recordings and screenshots.")}>
-          <Toggle checked={settings.stealth} onChange={(on) => void update({ stealth: on })} label={t("Stealth mode")} />
-        </SettingRow>
       </div>
+      {(message || error) && (
+        <div className={cn("border-t px-2.5 py-1 text-[10.5px]", error ? "border-rose-400/20 text-rose-200" : "border-white/10 text-emerald-200")}>
+          {error ?? message}
+        </div>
+      )}
       <div className="flex items-center gap-1 border-t border-white/10 p-1.5">
-        <Button variant="ghost" size="sm" className="h-6 px-2 text-[11px]" onClick={() => void api.invoke("transcripts:reveal")} title={t("Every session is saved as a text file in Documents/Meetingly.")}>
+        <Button variant="ghost" size="sm" className="h-6 px-2 text-[11px]" onClick={() => void api.invoke("transcripts:reveal") } title={t("Every session is saved locally as a text file.")}>
           <FolderOpen className="h-3 w-3" /> {t("Saved transcripts")}
         </Button>
-        <span className="min-w-0 flex-1 truncate text-center text-[10.5px] text-white/30" title={`Meetingly ${settings.version}`}>v{settings.version}</span>
-        <Button variant="ghost" size="sm" className="h-6 px-2 text-[11px]" onClick={() => void api.invoke("cloud:open-web")} title={t("Instructions, shortcuts, plan and past meetings")}>
-          {t("More settings on the web")} <ExternalLink className="h-3 w-3" />
+        <span className="min-w-0 flex-1 truncate text-center text-[10.5px] text-white/30" title={`Meetingly Mike ${settings.version}`}>v{settings.version}</span>
+      </div>
+    </div>
+  )
+}
+
+/** A visible mock-interview workflow; the user answers first, then receives a grounded review. */
+function PracticeInterview({ settings }: { settings: SettingsView }) {
+  const [questionType, setQuestionType] = useState<PracticeQuestionType>("mixed")
+  const [question, setQuestion] = useState("")
+  const [answer, setAnswer] = useState("")
+  const [feedback, setFeedback] = useState("")
+  const [phase, setPhase] = useState<"idle" | "asking" | "answering" | "reviewing" | "reviewed">("idle")
+  const [practiceError, setPracticeError] = useState<string | null>(null)
+  const pending = useRef<"question" | "review" | null>(null)
+  const canPractice = Boolean(settings.ownKey && (settings.interviewDetails.trim() || settings.cvSummary.trim()))
+
+  useEvent("chat:message", (message) => {
+    if (message.role !== "assistant" || !pending.current) return
+    const task = pending.current
+    pending.current = null
+    if (message.kind === "error") {
+      setPracticeError(message.text)
+      setPhase(task === "question" ? "idle" : "answering")
+      return
+    }
+    if (task === "question") {
+      setQuestion(message.text)
+      setAnswer("")
+      setFeedback("")
+      setPhase("answering")
+    } else {
+      setFeedback(message.text)
+      setPhase("reviewed")
+    }
+  })
+
+  const askQuestion = async () => {
+    if (!canPractice || phase === "asking" || phase === "reviewing") return
+    setPracticeError(null)
+    setFeedback("")
+    pending.current = "question"
+    setPhase("asking")
+    try {
+      await api.invoke("chat:send", buildPracticeQuestionPrompt(questionType, question))
+    } catch (err) {
+      pending.current = null
+      setPhase("idle")
+      setPracticeError(invokeError(err))
+    }
+  }
+
+  const reviewAnswer = async () => {
+    if (!question.trim() || !answer.trim() || phase === "reviewing") return
+    setPracticeError(null)
+    pending.current = "review"
+    setPhase("reviewing")
+    try {
+      await api.invoke("chat:send", buildPracticeReviewPrompt(question, answer))
+    } catch (err) {
+      pending.current = null
+      setPhase("answering")
+      setPracticeError(invokeError(err))
+    }
+  }
+
+  return (
+    <div className="space-y-2.5 py-3">
+      <div>
+        <div className="text-[12px] font-semibold text-white/90">{t("Practice interview")}</div>
+        <p className="text-[10.5px] leading-snug text-white/40">{t("Run a mock interview using your saved role brief and CV. Answer in your own words, then get a detailed scorecard and a stronger fact-grounded version.")}</p>
+      </div>
+      <div className="flex items-center gap-2">
+        <Select value={questionType} onChange={(e) => setQuestionType(e.target.value as PracticeQuestionType)} className="h-7 min-w-0 flex-1 px-2 py-0 text-[11px]" aria-label={t("Practice question type")}>
+          <option value="mixed">{t("Mixed questions")}</option>
+          <option value="technical">{t("Technical")}</option>
+          <option value="behavioral">{t("Behavioural")}</option>
+          <option value="situational">{t("Situational")}</option>
+        </Select>
+        <Button size="sm" variant="primary" className="h-7 shrink-0 px-2.5 text-[11px]" onClick={() => void askQuestion()} disabled={!canPractice || phase === "asking" || phase === "reviewing"}>
+          {phase === "asking" ? t("Preparing…") : question ? t("Next question") : t("Ask first question")}
         </Button>
       </div>
+      {!canPractice && <p className="text-[10.5px] text-amber-200/80">{t("Save an interview brief or import a CV, and configure an AI provider, to start practice.")}</p>}
+      {question && (
+        <div className="space-y-1.5 rounded-md border border-white/10 bg-white/[0.04] p-2.5">
+          <div className="text-[10px] font-semibold uppercase tracking-wide text-sky-200/80">{t("Interview question")}</div>
+          <Markdown text={question} className="text-[12px]" />
+        </div>
+      )}
+      {question && phase !== "asking" && (
+        <div className="space-y-1.5">
+          <label className="block text-[10.5px] font-medium text-white/75" htmlFor="practice-answer">{t("Your answer")}</label>
+          <textarea
+            id="practice-answer"
+            value={answer}
+            onChange={(e) => setAnswer(e.target.value)}
+            rows={4}
+            maxLength={6000}
+            placeholder={t("Answer as you would in the interview. Include the situation, your actions and the result where relevant…")}
+            className="min-h-[88px] w-full resize-y rounded-md border border-white/10 bg-black/25 px-2.5 py-2 text-[11.5px] leading-relaxed text-white placeholder:text-white/30 focus:border-white/30 focus:outline-none"
+          />
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[10px] text-white/35">{answer.length}/6000</span>
+            <Button size="sm" variant="secondary" className="h-7 px-2.5 text-[11px]" onClick={() => void reviewAnswer()} disabled={!answer.trim() || phase === "reviewing"}>
+              {phase === "reviewing" ? t("Reviewing…") : t("Evaluate my answer")}
+            </Button>
+          </div>
+        </div>
+      )}
+      {feedback && (
+        <div className="max-h-64 space-y-1.5 overflow-y-auto rounded-md border border-emerald-300/15 bg-emerald-400/[0.04] p-2.5">
+          <div className="text-[10px] font-semibold uppercase tracking-wide text-emerald-200/80">{t("Practice feedback")}</div>
+          <Markdown text={feedback} className="text-[11.5px]" />
+        </div>
+      )}
+      {practiceError && <p role="alert" className="text-[10.5px] text-rose-200">{practiceError}</p>}
     </div>
   )
 }
@@ -844,7 +1202,7 @@ function MicPicker({ value, onChange, className }: { value: string; onChange: (i
   )
 }
 
-/** The other side on the left, you on the right; unlabelled (cloud) speakers on the left with their label. */
+/** The other side on the left, you on the right; unlabelled speakers on the left with their label. */
 function TurnView({ turn, live }: { turn: Turn; live?: boolean }) {
   const mine = turn.side === "you"
   return (

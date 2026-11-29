@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest"
-import { parseDeepgramMessage } from "../electron/services/deepgram"
+import { DeepgramSocket, parseDeepgramMessage } from "../electron/services/deepgram"
 import { titleFromTranscript } from "../electron/services/session"
+
+describe("Deepgram direct provider configuration", () => {
+  it("fails clearly when a Deepgram key is missing", () => {
+    const socket = new DeepgramSocket({ apiKey: "", language: "en" })
+    expect(() => socket.connect()).toThrow(/Deepgram API key/)
+  })
+})
 
 describe("parseDeepgramMessage", () => {
   it("returns transcript events for Results with text, speech_final and the speaker", () => {

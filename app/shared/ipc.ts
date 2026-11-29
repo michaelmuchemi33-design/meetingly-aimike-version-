@@ -1,7 +1,6 @@
 // Single source of truth for IPC channel names and their signatures.
 // The preload only forwards channels listed here; the renderer gets full typing.
 
-import type { CloudState } from "./cloud"
 import type {
   ChatChunk,
   ChatMessage,
@@ -11,10 +10,7 @@ import type {
   OwnKeyInput,
   Settings,
   SettingsView,
-  PlanState,
-  SuggestionsState,
   TranscriptEvent,
-  UpdateState,
   Utterance,
   WindowKind,
   WindowsState,
@@ -67,26 +63,10 @@ export interface InvokeMap {
   "chat:answer-last": () => boolean
   "chat:clear": () => void
   "chat:screenshot": (prompt?: string) => ScreenshotResult
-
-  "suggestions:state": () => SuggestionsState
-  /** Regenerate the suggestions from the conversation now. */
-  "suggestions:refresh": () => void
-  /** Ask a suggestion (its id) or a quick action (QuickActionId); the answer streams into chat. */
-  "suggestions:use": (id: string) => void
-
-  "cloud:state": () => CloudState
-  /** Starts device linking: returns the code and opens the browser. */
-  "cloud:link-start": () => CloudState
-  "cloud:link-cancel": () => CloudState
-  "cloud:unlink": () => CloudState
-  /** Opens the web dashboard signed in as this device. */
-  "cloud:open-web": (page?: "billing" | "meetings" | "guide") => void
-  "cloud:sync-now": () => CloudState
-
-  "plan:state": () => PlanState
-  "plan:refresh": () => PlanState
-  /** Open the account's plan page in the browser (signed in when the account is linked). */
-  "plan:upgrade": () => void
+  /** Analyze a user-selected JPEG image; the image bytes are sent only for this request. */
+  "chat:image": (input: { imageBase64: string; prompt?: string }) => void
+  /** Transcribe one push-to-talk recording, then submit the words to chat. */
+  "chat:voice": (input: { audioBase64: string; mimeType: string }) => string
 
   /** The models an OpenAI-compatible endpoint offers (empty key: the saved one, or none). */
   "ownkey:models": (input: OwnKeyInput) => string[]
@@ -95,6 +75,13 @@ export interface InvokeMap {
   "ownkey:clear": () => SettingsView
   /** True once after the tray asked for the own-key form (the panel takes it when it loads). */
   "ownkey:pending": () => boolean
+  /** Store a Deepgram key encrypted with the operating-system keychain. */
+  "deepgram:save-key": (key: string) => SettingsView
+  "deepgram:clear-key": () => SettingsView
+  /** Import and summarize a local CV PDF using the configured OpenRouter endpoint. */
+  "interview:import-cv": () => SettingsView | null
+  /** Generate MP3 speech from an answer using the saved Deepgram key. */
+  "audio:speak": (text: string) => string
 
 }
 
@@ -110,11 +97,7 @@ export interface EventMap {
   "chat:chunk": ChatChunk
   "chat:busy": boolean
   "chat:cleared": undefined
-  "suggestions:state": SuggestionsState
   "meetings:changed": undefined
-  "cloud:state": CloudState
-  "plan:state": PlanState
-  "update:state": UpdateState
   /** The tray asked for the own-key form. */
   "ownkey:open": undefined
 }
@@ -153,22 +136,16 @@ export const INVOKE_CHANNELS: InvokeChannel[] = [
   "chat:answer-last",
   "chat:clear",
   "chat:screenshot",
-  "suggestions:state",
-  "suggestions:refresh",
-  "suggestions:use",
-  "cloud:state",
-  "cloud:link-start",
-  "cloud:link-cancel",
-  "cloud:unlink",
-  "cloud:open-web",
-  "cloud:sync-now",
-  "plan:state",
-  "plan:refresh",
-  "plan:upgrade",
+  "chat:image",
+  "chat:voice",
   "ownkey:models",
   "ownkey:save",
   "ownkey:clear",
-  "ownkey:pending"
+  "ownkey:pending",
+  "deepgram:save-key",
+  "deepgram:clear-key",
+  "interview:import-cv",
+  "audio:speak"
 ]
 
 export const EVENT_CHANNELS: EventChannel[] = [
@@ -182,11 +159,7 @@ export const EVENT_CHANNELS: EventChannel[] = [
   "chat:chunk",
   "chat:busy",
   "chat:cleared",
-  "suggestions:state",
   "meetings:changed",
-  "cloud:state",
-  "plan:state",
-  "update:state",
   "ownkey:open"
 ]
 

@@ -1,17 +1,11 @@
 import { app, ipcMain, shell, type IpcMainInvokeEvent } from "electron"
 import type { InvokeChannel, InvokeMap } from "../../shared/ipc"
 import type { ChatService } from "../services/chat"
-import type { CloudSync } from "../services/cloud"
-import type { PlanService } from "../services/plan"
 import type { OwnKeyService } from "../services/ownKey"
 import type { Logger } from "../services/logger"
 import type { MeetingStore } from "../services/meetings"
-import type { ReportGenerator } from "../services/reports"
 import type { RecordingSession } from "../services/session"
 import type { SettingsStore } from "../services/settings"
-import type { SuggestionService } from "../services/suggestions"
-import { suggestionsVisible } from "../../shared/types"
-import { SUGGESTIONS_WIDTH } from "../windows/config"
 import type { WindowManager } from "../windows/WindowManager"
 import { rendererSettingsPatch, trustedFrame } from "./guard"
 
@@ -20,14 +14,14 @@ export interface IpcDeps {
   windows: WindowManager
   session: RecordingSession
   chat: ChatService
-  suggestions: SuggestionService
   meetings: MeetingStore
-  reports: ReportGenerator
   logger: Logger
-  cloud: CloudSync
-  plan: PlanService
   ownKey: OwnKeyService
   transcripts: { reveal: () => void }
+  saveDeepgramKey: (key: string) => ReturnType<SettingsStore["view"]>
+  speak: (text: string) => Promise<string> | string
+  importCv: () => Promise<ReturnType<SettingsStore["view"]> | null>
+  transcribeVoice: (audioBase64: string, mimeType: string) => Promise<string>
 }
 
 type Handler<K extends InvokeChannel> = (
@@ -61,7 +55,7 @@ export function openOwnKeyForm(windows: WindowManager): void {
 }
 
 export function registerIpc(deps: IpcDeps): void {
-  const { settings, windows, session, chat, suggestions, meetings, logger, cloud, plan, ownKey, transcripts } = deps
+  const { settings, windows, session, chat, meetings, logger, ownKey, transcripts, saveDeepgramKey, speak, importCv } = deps
   const handle = <K extends InvokeChannel>(channel: K, fn: Handler<K>) => registerHandler(channel, fn, windows)
 
   // Settings
@@ -119,29 +113,12 @@ export function registerIpc(deps: IpcDeps): void {
   handle("chat:answer-last", () => chat.answerLast())
   handle("chat:clear", () => chat.clear())
   handle("chat:screenshot", (_e, prompt) => chat.screenshot(prompt))
-
-  // Suggestions rail
-  handle("suggestions:state", () => suggestions.state())
-  handle("suggestions:refresh", () => {
-    void suggestions.refresh()
+  handle("chat:image", (_e, input) => chat.analyzeImage(input.imageBase64, input.prompt))
+  handle("chat:voice", async (_e, input) => {
+    const transcript = await deps.transcribeVoice(input.audioBase64, input.mimeType)
+    void chat.send(transcript)
+    return transcript
   })
-  handle("suggestions:use", (_e, id) => {
-    // The answer lands in the Answers tab: show it, even when the transcript tab was open.
-    if (suggestions.use(id)) windows.showPanel("answers")
-  })
-
-  // Account / sync
-  handle("cloud:state", () => cloud.state())
-  handle("cloud:link-start", () => cloud.linkStart())
-  handle("cloud:link-cancel", () => cloud.linkCancel())
-  handle("cloud:unlink", () => cloud.unlink())
-  handle("cloud:open-web", (_e, page) => cloud.openWeb(page))
-  handle("cloud:sync-now", () => cloud.syncNow())
-
-  // Plan and usage
-  handle("plan:state", () => plan.getState())
-  handle("plan:refresh", () => plan.refresh())
-  handle("plan:upgrade", () => cloud.openWeb("billing"))
 
   // Your own API key
   handle("ownkey:models", (_e, input) => ownKey.models(input))
@@ -159,24 +136,27 @@ export function registerIpc(deps: IpcDeps): void {
     return settings.view()
   })
 
-  /** The panel is wider while the suggestions rail shows (during a session, setting on). */
-  const fitPanel = () => windows.setPanelExtra(suggestionsVisible(settings.get(), session.state().status) ? SUGGESTIONS_WIDTH : 0)
+  // Local-first provider and interview preparation.
+  handle("deepgram:save-key", (_e, key) => saveDeepgramKey(key))
+  handle("deepgram:clear-key", () => saveDeepgramKey(""))
+  handle("interview:import-cv", () => importCv())
+  handle("audio:speak", (_e, text) => speak(text))
+
+  /** No suggestions rail in the one-session build; keep the original panel width. */
+  const fitPanel = () => windows.setPanelExtra(0)
 
   // Push events from services to every window.
   session.on("state", (state) => {
     fitPanel()
     // Audio capture lives in the panel: it must exist (shown or not) whenever a session runs.
     if (state.status !== "idle") windows.ensure("chat")
-    else suggestions.reset()
     windows.broadcast("session:state", state)
   })
   session.on("transcript", (event) => windows.broadcast("session:transcript", event))
   session.on("utterance", (utterance) => {
     windows.broadcast("session:utterance", utterance)
     void chat.autoAnswer(utterance)
-    suggestions.onUtterance()
   })
-  suggestions.on("state", (state) => windows.broadcast("suggestions:state", state))
   chat.on("message", (message) => windows.broadcast("chat:message", message))
   // A hands-free answer is useless if the chat window is hidden.
   // Background: never un-hides the app on its own; the answer waits in chat until the user shows it.
@@ -186,25 +166,9 @@ export function registerIpc(deps: IpcDeps): void {
   chat.on("cleared", () => windows.broadcast("chat:cleared", undefined))
   meetings.on("changed", () => windows.broadcast("meetings:changed", undefined))
   meetings.on("changed-quiet", () => windows.broadcast("meetings:changed", undefined))
-  cloud.on("state", (state) => windows.broadcast("cloud:state", state))
-  plan.on("state", (state) => windows.broadcast("plan:state", state))
-  // Usage moves with every answer and every limit error; linking or unlinking changes the plan itself.
-  chat.on("message", (message) => {
-    if (message.role === "assistant") plan.refreshSoon()
-  })
-  const identity = (s: ReturnType<SettingsStore["get"]>) => `${s.cloud?.token ?? ""}|${s.ownKey ? "own" : ""}`
-  let lastIdentity = identity(settings.get())
-  settings.onChange((s) => {
-    if (identity(s) !== lastIdentity) {
-      lastIdentity = identity(s)
-      plan.refreshSoon(500)
-    }
-  })
   windows.on("state", (state) => windows.broadcast("windows:state", state))
   settings.onChange(() => {
     fitPanel()
-    // Turned on mid-session: start from what was said so far.
-    if (suggestionsVisible(settings.get(), session.state().status)) suggestions.onUtterance()
     windows.broadcast("settings:changed", settings.view())
     // Session state carries the audio source, so the recording window restarts
     // its capture when the source or device changes mid-session.

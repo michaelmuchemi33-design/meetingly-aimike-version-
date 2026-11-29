@@ -1,30 +1,26 @@
-import { app, BrowserWindow, desktopCapturer, safeStorage, session as electronSession, shell } from "electron"
+import { app, BrowserWindow, desktopCapturer, dialog, safeStorage, session as electronSession, shell } from "electron"
 import fs from "node:fs"
 import path from "node:path"
 import { openOwnKeyForm, registerIpc } from "./ipc"
 import { Logger, type LogLevel } from "./services/logger"
 import { captureScreen } from "./services/capture"
 import { ChatService } from "./services/chat"
-import { CloudSync } from "./services/cloud"
 import { Llm } from "./services/llm"
 import { MeetingStore } from "./services/meetings"
-import { ReportGenerator } from "./services/reports"
 import { RecordingSession } from "./services/session"
+import { deepgramSpeak, deepgramTranscribe } from "./services/deepgram"
 import { AsrModel } from "./services/asrModel"
 import { RefineModels } from "./services/refine"
 import { SettingsStore } from "./services/settings"
 import { TranscriptAutosave } from "./services/transcriptFiles"
 import { setLocale } from "../shared/i18n"
-import { autoAnswerAllowed } from "../shared/types"
-import { SuggestionService } from "./services/suggestions"
-import { PlanService } from "./services/plan"
+import { getLanguage } from "../shared/types"
 import { OwnKeyService } from "./services/ownKey"
 import { keychainBox, sealLegacyOwnKey } from "./services/secretBox"
 import { ShortcutManager } from "./shortcuts"
 import { createTray } from "./tray"
 import { WindowManager } from "./windows/WindowManager"
 import { runRefineSmoke, runSmokeTest } from "./smoke"
-import { startAutoUpdates } from "./updater"
 
 // Smoke runs use their own profile so they neither collide with a running install
 // (single-instance lock) nor touch its settings and meetings.
@@ -57,14 +53,13 @@ function bootstrap(): void {
   const box = keychainBox(safeStorage)
   const llm = new Llm(settings, undefined, box)
   const meetings = new MeetingStore(path.join(userData, "meetings.json"))
-  const reports = new ReportGenerator({ llm, meetings, settings })
   const modelDir = process.env.MEETINGLY_MODEL_DIR || path.join(userData, "models")
   const asrModel = new AsrModel(modelDir)
   // The second pass: a more accurate model writes each finished utterance again (refine.ts).
   const refineModels = new RefineModels(modelDir)
-  // Cloud transcription is part of Unlimited; every other plan transcribes on this computer.
-  // Each session is also a .txt in Documents/Meetingly (a temp folder for smoke runs): readable without an account.
-  const transcriptDir = process.env.IGPT_SMOKE ? path.join(userData, "transcripts") : path.join(app.getPath("documents"), "Meetingly")
+  // Transcription uses the selected engine: direct Deepgram or on-device ASR.
+  // Each session is also a .txt in Documents/Meetingly Mike (a temp folder for smoke runs): readable without an account.
+  const transcriptDir = process.env.IGPT_SMOKE ? path.join(userData, "transcripts") : path.join(app.getPath("documents"), "Meetingly Mike")
   let lastTranscript: string | null = null
   // While listening, the transcript so far is saved every minute into the file Finish completes.
   const autosave = new TranscriptAutosave(transcriptDir, () => session.draft())
@@ -72,17 +67,16 @@ function bootstrap(): void {
     fs.mkdirSync(transcriptDir, { recursive: true })
     void shell.openPath(transcriptDir)
   }
-  // After Finish without an account: the file manager opens with the new .txt selected.
+  // After Finish: the file manager opens with the new local .txt selected.
   const transcripts = {
     reveal: () => (lastTranscript && fs.existsSync(lastTranscript) ? shell.showItemInFolder(lastTranscript) : openTranscripts())
   }
   const session = new RecordingSession({
     settings,
     meetings,
-    reports,
     asrModel,
     refine: (language) => refineModels.forLanguage(language),
-    cloudTranscription: () => plan.getState().plan === "unlimited",
+    getDeepgramKey: () => { const stored = settings.get().deepgramKey; return stored ? box.decrypt(stored) : "" },
     onFinished: (meeting) => {
       try {
         lastTranscript = autosave.finish(meeting)
@@ -108,29 +102,18 @@ function bootstrap(): void {
     session,
     capture: captureScreen,
     hideForCapture: () => windows.hideForCapture(),
-    canAutoAnswer: () => autoAnswerAllowed(plan.getState())
+    canAutoAnswer: () => Boolean(settings.get().ownKey)
   })
-  const suggestions = new SuggestionService({ settings, llm, session, chat })
 
-  const cloud = new CloudSync({
-    settings,
-    meetings,
-    appVersion: app.getVersion(),
-    // Smoke runs must never pop a browser on the desktop.
-    openExternal: process.env.IGPT_SMOKE ? async () => {} : (url) => shell.openExternal(url),
-    cloudUrl: process.env.IGPT_CLOUD_URL || undefined
-  })
-  const shortcuts = new ShortcutManager({ settings, windows, session, chat, openWeb: () => void cloud.openWeb() })
-  cloud.on("state", (s) => logger.info("cloud", `status ${s.status}`, { email: s.email, error: s.error }))
-  const plan = new PlanService({ settings })
+  const shortcuts = new ShortcutManager({ settings, windows, session, chat })
   const ownKey = new OwnKeyService({ settings, box })
-  plan.on("state", (s) => logger.info("plan", `${s.status} ${s.plan ?? ""}`, { answers: s.used?.answers, limit: s.limits?.answers }))
 
   let lastShortcuts = JSON.stringify(settings.get().shortcuts)
   const applySettings = () => {
     const s = settings.get()
     setLocale(settings.uiLocale())
-    windows.setStealth(s.stealth)
+    // Keep the app visible to screen sharing; this build is a transparent meeting assistant.
+    windows.setStealth(false)
     if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: s.autoLaunch })
     const serialized = JSON.stringify(s.shortcuts)
     if (serialized !== lastShortcuts) {
@@ -147,45 +130,65 @@ function bootstrap(): void {
     } catch {
       logger.warn("settings", "The existing API key needs an available OS keychain; the saved setting was retained.")
     }
-    if (process.platform === "darwin") app.dock?.hide()
     installSystemAudioHandler()
-    registerIpc({ settings, windows, session, chat, suggestions, meetings, reports, logger, cloud, plan, ownKey, transcripts })
+    const saveDeepgramKey = (input: string) => {
+      const key = input.trim()
+      if (key && key.length < 16) throw new Error("That Deepgram API key looks too short.")
+      settings.update({ deepgramKey: key ? box.encrypt(key) : "" })
+      return settings.view()
+    }
+    const speak = (text: string) => {
+      const stored = settings.get().deepgramKey
+      return deepgramSpeak(text, stored ? box.decrypt(stored) : "")
+    }
+    const transcribeVoice = (audioBase64: string, mimeType: string) => {
+      const stored = settings.get().deepgramKey
+      const apiKey = stored ? box.decrypt(stored) : ""
+      return deepgramTranscribe(audioBase64, mimeType, apiKey, getLanguage(settings.get().audioLanguage).deepgram)
+    }
+    const importCv = async () => {
+      const picked = await dialog.showOpenDialog({
+        title: "Import CV PDF",
+        properties: ["openFile"],
+        filters: [{ name: "PDF documents", extensions: ["pdf"] }]
+      })
+      if (picked.canceled || !picked.filePaths[0]) return settings.view()
+      const filePath = picked.filePaths[0]
+      const stat = fs.statSync(filePath)
+      if (stat.size <= 0 || stat.size > 15 * 1024 * 1024) throw new Error("Choose a non-empty CV PDF under 15 MB.")
+      const bytes = fs.readFileSync(filePath)
+      if (bytes.subarray(0, 5).toString("ascii") !== "%PDF-") throw new Error("The selected file is not a valid PDF.")
+      const filename = path.basename(filePath)
+      const summary = await llm.summarizeCvPdf(bytes.toString("base64"), filename)
+      settings.update({ cvSummary: summary, cvFileName: filename })
+      return settings.view()
+    }
+    registerIpc({ settings, windows, session, chat, meetings, logger, ownKey, transcripts, saveDeepgramKey, speak, importCv, transcribeVoice })
     instrument({ logger, settings, session, chat, windows })
     applySettings()
     settings.onChange(applySettings)
     // A new meeting language applies at once, mid-session too.
     settings.onChange(() => session.syncEngine())
-    // A meeting left mid-report by a crash or a quit would sit on "processing" forever.
-    void reports.resumeUnfinished()
-    // Reconnect to the linked account, if any. Never blocks startup.
-    void cloud.start().catch((err) => logger.warn("cloud", "start failed", err))
-    if (!process.env.IGPT_SMOKE) plan.start()
+    // This one-session build does not start account sync, plan checks or report generation.
     windows.createMain()
     createTray(windows, settings, {
-      openWeb: (page) => void cloud.openWeb(page),
       openLogs: () => shell.showItemInFolder(logger.file),
       openTranscripts,
       ownKey: () => openOwnKeyForm(windows)
     })
     shortcuts.register()
-    if (!process.env.IGPT_SMOKE) {
-      startAutoUpdates({
-        logger,
-        isBusy: () => session.state().status !== "idle",
-        onState: (state) => windows.broadcast("update:state", state)
-      })
-    }
+    // This personal build does not contact a hosted update service. Install new builds from this repository.
     // The meeting language's second-pass model comes after the live one (which the first Listen needs), and again
     // whenever the meeting language changes.
     const prefetchRefine = () => {
       const s = settings.get()
-      // Cloud transcription is Unlimited only: on any other plan the session runs on this computer anyway.
-      const onDevice = s.transcriptionEngine === "local" || s.keepMeetingsLocal || plan.getState().plan !== "unlimited"
+      // Only preload the on-device ASR model when that engine is selected.
+      const onDevice = s.transcriptionEngine === "local"
       if (onDevice && asrModel.isReady() && !process.env.IGPT_SMOKE) refineModels.prefetch(s.audioLanguage)
     }
     settings.onChange(prefetchRefine)
     // Fetch the on-device speech model in the background so the first Listen does not wait for it.
-    if (settings.get().transcriptionEngine === "local" && !asrModel.isReady() && !process.env.IGPT_SMOKE) {
+    if ((settings.get().transcriptionEngine === "local") && !asrModel.isReady() && !process.env.IGPT_SMOKE) {
       let last = -10
       asrModel.on("progress", (p: number) => {
         if (p >= last + 10) {
@@ -215,7 +218,7 @@ function bootstrap(): void {
         )
       }, 2500)
     }
-    if (process.env.IGPT_SMOKE) void runSmokeTest(process.env.IGPT_SMOKE, { windows, chat, session, settings, cloud, meetings, asrModel })
+    if (process.env.IGPT_SMOKE) void runSmokeTest(process.env.IGPT_SMOKE, { windows, chat, session, settings, meetings, asrModel })
   })
 
   app.on("second-instance", () => windows.centerMain())
@@ -229,8 +232,7 @@ function bootstrap(): void {
   app.on("will-quit", () => {
     logger.info("app", "quitting")
     shortcuts.unregister()
-    // Quitting mid-session saves it like Finish: the meeting and its .txt now, the report on the next start
-    // (reports.resumeUnfinished). Smoke runs end with a quit and must leave nothing behind.
+    // Quitting mid-session saves the transcript locally. Smoke runs end with a quit and must leave nothing behind.
     if (process.env.IGPT_SMOKE) session.cancel()
     else void session.finish()
   })

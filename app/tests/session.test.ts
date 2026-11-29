@@ -54,12 +54,10 @@ function setup(opts: { manual?: boolean } = {}) {
   const sockets: FakeSocket[] = []
   let discarded = 0
   const finished: string[] = []
-  const reported: string[] = []
   const meetings = new MeetingStore(path.join(dir, "meetings.json"))
   const session = new RecordingSession({
     settings,
     meetings,
-    reports: { generate: async (id: string) => (reported.push(id), null) } as unknown as ReportGenerator,
     createSocket: (_device, language) => {
       const socket = new FakeSocket(language, opts.manual === true && sockets.length === 0)
       sockets.push(socket)
@@ -69,7 +67,7 @@ function setup(opts: { manual?: boolean } = {}) {
     onDiscarded: () => discarded++
   })
   settings.onChange(() => session.syncEngine())
-  return { settings, session, sockets, finished, reported, meetings, discarded: () => discarded }
+  return { settings, session, sockets, finished, meetings, discarded: () => discarded }
 }
 
 const tick = () => new Promise((r) => setTimeout(r, 0))
@@ -132,23 +130,21 @@ describe("RecordingSession", () => {
     expect(session.draft()).toBeNull()
   })
 
-  it("keeps a meeting on this computer: no report, marked local, completed; reports run again when it's off", async () => {
-    const { settings, session, sockets, reported, meetings } = setup()
-    settings.update({ keepMeetingsLocal: true })
+  it("always saves each one-off session locally without generating reports", async () => {
+    const { settings, session, sockets, meetings } = setup()
     await session.start()
     sockets[0].say("Confidential numbers.")
-    const kept = await session.finish()
-    expect(kept?.localOnly).toBe(true)
-    expect(kept?.status).toBe("completed")
-    expect(meetings.get(kept!.id)?.localOnly).toBe(true)
-    expect(reported).toEqual([])
+    const first = await session.finish()
+    expect(first?.localOnly).toBe(true)
+    expect(first?.status).toBe("completed")
+    expect(meetings.get(first!.id)?.localOnly).toBe(true)
 
     settings.update({ keepMeetingsLocal: false })
     await session.start()
-    sockets[1].say("Normal call.")
-    const normal = await session.finish()
-    expect(normal?.localOnly).toBeUndefined()
-    expect(reported).toEqual([normal!.id])
+    sockets[1].say("Another session.")
+    const second = await session.finish()
+    expect(second?.localOnly).toBe(true)
+    expect(second?.status).toBe("completed")
   })
 
   it("never sends a kept meeting to the AI for a report, even when asked", async () => {

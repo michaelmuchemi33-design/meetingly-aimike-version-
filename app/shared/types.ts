@@ -1,6 +1,6 @@
 // Types shared by the Electron main process and the renderer.
 
-/** The toolbar and the attached panel (answers, live transcript, settings). The rest is on the web dashboard. */
+/** The desktop toolbar and its attached answers, transcript and local settings panel. */
 export type WindowKind = "main" | "chat"
 
 /** Tabs of the attached panel (window kind "chat"). */
@@ -11,7 +11,7 @@ export type LanguageCode = "en" | "ar" | "bg" | "zh" | "hr" | "cs" | "da" | "nl"
 export interface Language {
   code: LanguageCode
   name: string
-  /** Deepgram `language` parameter (cloud transcription). */
+  /** Deepgram `language` parameter (direct provider transcription). */
   deepgram: string
   /** Nemotron 3.5 locale (on-device transcription). All 32 production locales are covered by these 28 languages. */
   asr: string
@@ -72,7 +72,7 @@ export type TranscriptionEngine = "local" | "cloud"
 
 export const TRANSCRIPTION_ENGINE_LABELS: Record<TranscriptionEngine, string> = {
   local: "On this computer (private, free)",
-  cloud: "Cloud (Unlimited plan)"
+  cloud: "Deepgram (your API key)"
 }
 
 export type AutoAnswerMode = "off" | "questions" | "always"
@@ -85,22 +85,22 @@ export const AUTO_ANSWER_LABELS: Record<AutoAnswerMode, string> = {
 
 export type AnswerLength = "short" | "medium" | "auto"
 
-/** How every answer is laid out, whatever the prompt: readable at a glance while speaking. */
+/** Detailed answers that remain scannable in a live conversation. */
 export const ANSWER_FORMAT =
-  "Lay out every answer to be read at a glance while speaking: first the answer itself as one bold sentence, then 2 to 4 catch points as bullets the user can expand on out loud, each a fragment of 3 to 8 words, not a sentence. No headings."
+  "Start with one bold sentence that directly answers the question. Then give 3 to 5 useful bullets written as complete, short clauses or sentences (not cryptic fragments). When asked to explain a concept, cover what it is, why it matters, how it works and a practical example; define unfamiliar terms and expand acronyms on first use. Add implementation details, trade-offs, limitations, validation or a next step when they materially improve the answer. Use a short heading only for a longer multi-part answer. Calibrate depth to the question, stay natural and easy to say aloud, and never pad the response."
 
 export const ANSWER_LENGTHS: Record<AnswerLength, { label: string; instruction: string }> = {
   short: {
     label: "Short",
-    instruction: "Stop after the catch points."
+    instruction: "Keep the direct answer and 2 to 3 key points only. Stop after the catch points."
   },
   medium: {
     label: "Medium",
-    instruction: "After the catch points, add one short paragraph with the key details."
+    instruction: "Give the direct answer, 3 to 5 concrete points and one short example or reason when useful."
   },
   auto: {
-    label: "Automatic",
-    instruction: "Usually stop after the catch points; add code or a few steps after them only when the question needs it."
+    label: "Detailed (recommended)",
+    instruction: "Default to a complete, well-explained answer rather than a terse summary. Explain the reasoning, purpose and practical details, not just the conclusion. When explaining a concept, cover what it is, why it matters, how it works and a realistic example; define specialist terms and expand acronyms on first use. For technical questions, include an implementation approach, important trade-offs, failure cases and a concrete example or test; for behavioural questions, give a grounded example with the user's specific actions and outcome. Mention assumptions and limitations where relevant. Use enough depth to answer likely follow-ups, but do not repeat yourself."
   }
 }
 
@@ -118,7 +118,6 @@ export type ShortcutAction =
   | "listen"
   | "chat"
   | "screenshot"
-  | "dashboard"
   | "moveLeft"
   | "moveRight"
   | "moveUp"
@@ -129,7 +128,7 @@ export type Shortcuts = Record<ShortcutAction, string>
 /**
  * Plain Ctrl/Cmd chords where they're free (owner's decision). Global shortcuts take the key from every
  * other app while Meetingly runs, so Toggle chat is Ctrl+Shift+C rather than Ctrl+C (which must keep
- * copying everywhere); Ctrl+arrows no longer jump by word elsewhere. Users rebind them on the web dashboard.
+ * copying everywhere); Ctrl+arrows no longer jump by word elsewhere. Users change them in the local app settings.
  */
 export const DEFAULT_SHORTCUTS: Shortcuts = {
   showToolbar: "CommandOrControl+Space",
@@ -137,7 +136,6 @@ export const DEFAULT_SHORTCUTS: Shortcuts = {
   listen: "CommandOrControl+L",
   chat: "CommandOrControl+Shift+C",
   screenshot: "CommandOrControl+Enter",
-  dashboard: "CommandOrControl+D",
   moveLeft: "CommandOrControl+Left",
   moveRight: "CommandOrControl+Right",
   moveUp: "CommandOrControl+Up",
@@ -151,7 +149,6 @@ export const LEGACY_DEFAULT_SHORTCUTS: Shortcuts = {
   listen: "CommandOrControl+Alt+L",
   chat: "CommandOrControl+Alt+C",
   screenshot: "CommandOrControl+Alt+Enter",
-  dashboard: "CommandOrControl+Alt+D",
   moveLeft: "CommandOrControl+Alt+Left",
   moveRight: "CommandOrControl+Alt+Right",
   moveUp: "CommandOrControl+Alt+Up",
@@ -169,7 +166,6 @@ export const SHORTCUT_LABELS: Record<ShortcutAction, string> = {
   listen: "Start / pause / resume listening",
   chat: "Toggle chat",
   screenshot: "Analyze the screen in chat",
-  dashboard: "Open the web dashboard",
   moveLeft: "Move toolbar left",
   moveRight: "Move toolbar right",
   moveUp: "Move toolbar up",
@@ -177,7 +173,7 @@ export const SHORTCUT_LABELS: Record<ShortcutAction, string> = {
 }
 
 export interface Settings {
-  /** Random id created on first run; identifies this install to the relay for quotas. */
+  /** Random local install identifier retained for compatibility with existing settings. */
   deviceId: string
   outputLanguage: LanguageCode
   audioLanguage: LanguageCode
@@ -187,11 +183,11 @@ export interface Settings {
   audioDeviceId: string
   autoAnswer: AutoAnswerMode
   answerLength: AnswerLength
-  /** Show suggested questions on the left of the panel while listening. */
+  /** Retained for settings migration; this personal build does not run suggestions. */
   suggestions: boolean
   /**
    * Nothing from a meeting leaves this computer: transcription runs here, no report is made and meetings don't sync
-   * to the account (only the .txt in Documents/Meetingly). Answers the user asks for still go to the AI. Not synced.
+   * to the account (only the .txt in Documents/Meetingly Mike). AI requests go directly to the configured provider.
    */
   keepMeetingsLocal: boolean
   stealth: boolean
@@ -199,10 +195,17 @@ export interface Settings {
   prompts: Prompt[]
   activePromptId: string | null
   shortcuts: Shortcuts
-  /** Linked account for sync; null when the app runs standalone. */
+  /** Retained only for migration compatibility; this build never signs in or syncs. */
   cloud: import("./cloud").CloudAccount | null
-  /** The user's own OpenAI-compatible endpoint; when set, AI requests go there instead of the relay. Never synced. */
+  /** The user's own OpenAI-compatible endpoint; AI requests go directly to this endpoint. */
   ownKey: OwnKey | null
+  /** Deepgram API key encrypted with the OS keychain. */
+  deepgramKey: string
+  /** Local interview context entered by the user. */
+  interviewDetails: string
+  /** Local CV summary returned by OpenRouter when a PDF is imported. */
+  cvSummary: string
+  cvFileName: string
 }
 
 export interface OwnKey {
@@ -229,14 +232,15 @@ export interface OwnKeyInput {
 
 /** One-click endpoints in the own-key form. Ollama runs models on this computer and needs no key. */
 export const OWN_KEY_PRESETS = [
-  { label: "OpenAI", baseUrl: "https://api.openai.com/v1" },
   { label: "OpenRouter", baseUrl: "https://openrouter.ai/api/v1" },
+  { label: "OpenAI", baseUrl: "https://api.openai.com/v1" },
   { label: "Ollama", baseUrl: "http://localhost:11434/v1" }
 ] as const
 
 export const DEFAULT_SYSTEM_PROMPT = `You are a real-time assistant for meetings and interviews. Give the actual answer to what was asked, the way a knowledgeable person would say it out loud.
 
-- Answer the question itself. Never coach or describe how to answer.
+- For normal meeting and interview questions, answer the question itself. Do not coach or describe how to answer unless the user explicitly asks for practice feedback.
+- In an explicit mock interview, act as the interviewer and ask one question at a time. When the user submits a practice answer for review, evaluate it constructively, explain how to improve it, and follow the requested practice workflow.
 - If the question is about the user, answer in the first person as the user, from their background and what they said earlier. Put a short [placeholder] for a personal detail you don't know.
 - No preamble, filler or closing question. Spoken language with contractions.
 - For code, give the code with brief comments.
@@ -290,26 +294,31 @@ export const DEFAULT_SETTINGS: Settings = {
   outputLanguage: "en",
   audioLanguage: "en",
   audioSource: "both",
-  transcriptionEngine: "local",
+  transcriptionEngine: "cloud",
   audioDeviceId: "",
-  // Off until the user turns it on; it needs Pro or Unlimited, or the user's own key (autoAnswerAllowed).
+  // Off until the user turns it on; it requires the user's own AI provider key.
   autoAnswer: "off",
   answerLength: "auto",
   // Off until turned on (the button left of the panel's close button), so a session can be a plain transcript.
   suggestions: false,
-  keepMeetingsLocal: false,
-  stealth: true,
+  keepMeetingsLocal: true,
+  stealth: false,
   autoLaunch: false,
   prompts: [DEFAULT_PROMPT],
   activePromptId: DEFAULT_PROMPT.id,
   shortcuts: DEFAULT_SHORTCUTS,
   cloud: null,
-  ownKey: null
+  ownKey: null,
+  deepgramKey: "",
+  interviewDetails: "",
+  cvSummary: "",
+  cvFileName: ""
 }
 
 /** Settings as seen by the renderer, plus resolved facts about the environment. */
-export interface SettingsView extends Omit<Settings, "ownKey"> {
+export interface SettingsView extends Omit<Settings, "ownKey" | "deepgramKey"> {
   ownKey: OwnKeyView | null
+  deepgramKeyConfigured: boolean
   version: string
   platform: string
   /** The interface language in use: the system language when Meetingly speaks it, else English. */
@@ -366,7 +375,7 @@ export interface Utterance {
 
 export type ChatRole = "user" | "assistant"
 /** "auto" marks turns produced by hands-free answering (the question heard, then the reply). */
-export type ChatKind = "text" | "screenshot" | "error" | "auto"
+export type ChatKind = "text" | "screenshot" | "image" | "error" | "auto"
 
 export interface ChatMessage {
   id: string

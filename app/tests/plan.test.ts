@@ -63,24 +63,13 @@ describe("PlanService", () => {
 })
 
 describe("describeRelayError", () => {
-  it("words limit and sign-in errors from their code and numbers, so they can be translated", () => {
-    const err = Object.assign(new Error("429 x"), { status: 429, error: { code: "answers_limit", plan: "free", limit: 50, message: "(relay English)" } })
-    expect(describeRelayError(err)).toBe("You've used today's 50 free answers. Upgrade for more.")
-    const pro = Object.assign(new Error("429 x"), { status: 429, error: { code: "answers_limit", plan: "pro", limit: 300, message: "(relay English)" } })
-    expect(describeRelayError(pro)).toBe("You've used today's 300 answers. Upgrade to Unlimited for more.")
-    const unlimited = Object.assign(new Error("429 x"), { status: 429, error: { code: "answers_limit", plan: "unlimited", limit: 2000, message: "(relay English)" } })
-    expect(describeRelayError(unlimited)).toMatch(/fair-use limit/)
-    const signIn = Object.assign(new Error("401 x"), { status: 401, error: { code: "account_required", message: "(relay English)" } })
-    expect(describeRelayError(signIn)).toMatch(/free Meetingly account/)
+  it("gives actionable messages for direct AI provider failures", () => {
+    expect(describeRelayError(Object.assign(new Error("429"), { status: 429 }))).toBe("The AI provider rate limit or usage quota was reached.")
+    expect(describeRelayError(Object.assign(new Error("402"), { status: 402 }))).toBe("The AI provider reports insufficient balance or credits.")
+    expect(describeRelayError(Object.assign(new Error("401"), { status: 401 }))).toBe("The configured AI provider rejected the request. Check your API key and model.")
   })
 
-  it("unknown codes from a newer relay fall back to its own words", () => {
-    const err = Object.assign(new Error("429 x"), { status: 429, error: { code: "something_new", message: "A brand new limit." } })
-    expect(describeRelayError(err)).toBe("A brand new limit.")
-  })
-
-  it("keeps the generic wording for errors without a code", () => {
-    expect(describeRelayError(Object.assign(new Error("429"), { status: 429 }))).toMatch(/Daily limit reached/)
-    expect(describeRelayError(Object.assign(new Error("401"), { status: 401 }))).toMatch(/no longer accepted/)
+  it("preserves unknown provider error messages for diagnosis", () => {
+    expect(describeRelayError(new Error("A provider-specific validation error."))).toBe("A provider-specific validation error.")
   })
 })

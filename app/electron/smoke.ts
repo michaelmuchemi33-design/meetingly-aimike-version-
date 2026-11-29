@@ -7,15 +7,12 @@ import type { AddressInfo } from "node:net"
 import type { AsrModel } from "./services/asrModel"
 import { LocalAsrSocket } from "./services/localAsr"
 import type { RefineModels } from "./services/refine"
-import { getLanguage, type AudioSource, type LanguageCode, type PlanName, type SessionState, type WindowKind } from "../shared/types"
+import { getLanguage, type AudioSource, type LanguageCode, type SessionState, type WindowKind } from "../shared/types"
 import type { ChatService } from "./services/chat"
-import type { CloudSync } from "./services/cloud"
 import { MeetingStore } from "./services/meetings"
-import type { ReportGenerator } from "./services/reports"
 import { RecordingSession } from "./services/session"
 import { SettingsStore } from "./services/settings"
 import type { WindowManager } from "./windows/WindowManager"
-import { SUGGESTIONS_WIDTH } from "./windows/config"
 import { copySelection } from "./copy"
 import { openOwnKeyForm } from "./ipc"
 
@@ -26,7 +23,6 @@ interface SmokeDeps {
   chat: ChatService
   session: RecordingSession
   settings: SettingsStore
-  cloud: CloudSync
   meetings: MeetingStore
   asrModel: AsrModel
 }
@@ -34,7 +30,7 @@ interface SmokeDeps {
 /**
  * Self checks driven by the IGPT_SMOKE env var:
  *   "1"       open every window, collect renderer errors, print a JSON report, exit.
- *   "chat"    same, plus one real chat round-trip through the relay.
+ *   "chat"    same, plus one real chat round-trip through the configured provider.
  *   "listen"  same, plus a real listening session with the microphone and with
  *             system audio: the transcription socket must open and the renderer
  *             must keep the session in "recording" (capture errors pause it).
@@ -58,7 +54,7 @@ interface SmokeDeps {
  *             plays, the language switches to Russian, IGPT_SMOKE_WAV2 (Russian) plays (see switchSmoke).
  *   "refine"  the second pass end to end, without windows: see runRefineSmoke.
  */
-export async function runSmokeTest(mode: string, { windows, chat, session, settings, cloud, meetings, asrModel }: SmokeDeps): Promise<void> {
+export async function runSmokeTest(mode: string, { windows, chat, session, settings, meetings, asrModel }: SmokeDeps): Promise<void> {
   const errors: string[] = []
   const loaded = new Set<WindowKind>()
 
@@ -131,9 +127,6 @@ export async function runSmokeTest(mode: string, { windows, chat, session, setti
     settings.update({ audioSource: original.audioSource, audioDeviceId: original.audioDeviceId, autoAnswer: original.autoAnswer })
   }
 
-  let cloudProbe: Record<string, unknown> & { ok: boolean } | undefined
-  if (mode === "cloud") cloudProbe = await cloudSmoke({ cloud, settings, meetings })
-
   if (mode === "shots") await shots(windows, settings, process.env.IGPT_SMOKE_SHOTS || app.getPath("temp"))
   if (mode === "demo") await demoFrames(windows, process.env.IGPT_SMOKE_SHOTS || app.getPath("temp"))
 
@@ -161,7 +154,6 @@ export async function runSmokeTest(mode: string, { windows, chat, session, setti
       loaded.size === (fresh ? 1 : KINDS.length) &&
       (chatProbe?.ok ?? true) &&
       Object.values(listenProbe).every((p) => p.ok) &&
-      (cloudProbe?.ok ?? true) &&
       (asrProbe?.ok ?? true) &&
       (copyProbe?.ok ?? true) &&
       (ownKeyProbe?.ok ?? true) &&
@@ -176,7 +168,6 @@ export async function runSmokeTest(mode: string, { windows, chat, session, setti
     ),
     chat: chatProbe,
     listen: mode === "listen" ? listenProbe : undefined,
-    cloud: cloudProbe,
     asr: asrProbe,
     copy: copyProbe,
     ownKey: ownKeyProbe,
@@ -282,27 +273,10 @@ async function shots(windows: WindowManager, settings: SmokeDeps["settings"], di
     { id: "s3", role: "user", kind: "auto", text: "How would you scale the database as traffic grows?", timestamp: now },
     { id: "s4", role: "assistant", kind: "auto", text: "**I'd scale it in stages: find the bottleneck, fix queries and indexes, then add read replicas and shard by key.**\n- Profile the load first\n- Indexes and query plans\n- Read replicas for reads\n- Shard by merchant ID", timestamp: now }
   ] as const
-  // A session in progress with the suggestions rail; "paused" shows it without starting audio capture.
-  windows.setPanelExtra(SUGGESTIONS_WIDTH)
+  // A paused session preview; it does not start audio capture.
   windows.showPanel("answers")
   await sleep(1500)
   windows.send("chat", "session:state", { status: "paused", startedAt: now, notice: null, connected: true, audioSource: "both", audioDeviceId: "" })
-  // IGPT_SMOKE_PLAN=pro: shots as a paying account, with auto-answer on (store and marketing pictures).
-  const shotPlan = process.env.IGPT_SMOKE_PLAN as PlanName | undefined
-  if (shotPlan) {
-    const usage = { answers: 12, vision: 1, listening: 20, reports: 0 }
-    windows.send("chat", "plan:state", { status: "ok", plan: shotPlan, used: usage, limits: { answers: 300, vision: 50, listening: 720, reports: 20 } })
-  }
-  windows.send("chat", "suggestions:state", {
-    topic: "Scaling the payments database",
-    items: [
-      { id: "q1", text: "What is database sharding and when is it needed?" },
-      { id: "q2", text: "How does replication differ from sharding?" },
-      { id: "q3", text: "How do you choose a shard key for a payments service?" },
-      { id: "q4", text: "What is consumer lag in Kafka and how do you monitor it?" }
-    ],
-    updating: false
-  })
   for (const m of sample) windows.send("chat", "chat:message", { ...m })
   await sleep(800)
   const save = async (name: string) => {
@@ -621,7 +595,6 @@ async function ownKeySmoke(windows: WindowManager, chat: ChatService, settings: 
     settings.update({ ownKey: null })
     windows.showPanel("answers")
     await sleep(500)
-    windows.send("chat", "plan:state", { status: "signed-out" })
     await sleep(500)
     await shot("1-signed-out")
     // Not offered on the signed-out bar any more: only the tray opens it.
@@ -688,7 +661,6 @@ async function ollamaShot(run: (js: string) => Promise<unknown>, settings: Setti
   try {
     settings.update({ ownKey: null })
     windows.send("chat", "chat:cleared", undefined)
-    windows.send("chat", "plan:state", { status: "signed-out" })
     await sleep(500)
     openOwnKeyForm(windows)
     await sleep(600)
@@ -718,7 +690,6 @@ async function demoFrames(windows: WindowManager, dir: string): Promise<void> {
     fs.writeFileSync(`${dir}/${file}`, (await panel().webContents.capturePage()).toPNG())
     frames.push({ file, ms })
   }
-  windows.setPanelExtra(SUGGESTIONS_WIDTH)
   windows.showPanel("answers")
   await sleep(1500)
   windows.send("chat", "chat:cleared", undefined)
@@ -727,21 +698,16 @@ async function demoFrames(windows: WindowManager, dir: string): Promise<void> {
   windows.send("main", "session:state", { status: "recording", startedAt: now - 754_000, notice: null, connected: true, audioSource: "both", audioDeviceId: "" })
   const scenes = [
     {
-      topic: "Scaling the payments database",
-      suggestions: ["How do you choose a shard key?", "Replication vs sharding: what's the difference?", "What would you do if latency doubled overnight?"],
       question: "How would you scale the database as traffic grows?",
       answer: "**I'd scale it in stages: find the bottleneck, fix queries and indexes, then add read replicas and shard by key.**\n- Profile the load first\n- Indexes and query plans\n- Read replicas for reads\n- Shard by merchant ID"
     },
     {
-      topic: "Scaling the payments database",
-      suggestions: ["How do you keep shards balanced?", "How would you migrate without downtime?", "What metrics would you alert on?"],
       question: "And what would you do first if latency doubled overnight?",
       answer: "**First I'd check what changed: deploys, traffic and slow queries, then roll back if a release lines up.**\n- Compare p95 before and after\n- Slow-query log and lock waits\n- Roll back, then dig in"
     }
   ]
   await grab(700)
   for (const [i, scene] of scenes.entries()) {
-    windows.send("chat", "suggestions:state", { topic: scene.topic, items: scene.suggestions.map((text, n) => ({ id: `q${i}${n}`, text })), updating: false })
     windows.send("chat", "chat:message", { id: `u${i}`, role: "user", kind: "auto", text: scene.question, timestamp: now })
     windows.send("chat", "chat:busy", true)
     await sleep(250)
@@ -827,9 +793,7 @@ async function switchSmoke(model: AsrModel): Promise<Record<string, unknown> & {
     const session = new RecordingSession({
       settings,
       meetings: new MeetingStore(path.join(dir, "meetings.json")),
-      reports: { generate: async () => null } as unknown as ReportGenerator,
       asrModel: model,
-      cloudTranscription: () => false
     })
     settings.onChange(() => session.syncEngine())
     const heard: Record<"before" | "after", string[]> = { before: [], after: [] }
@@ -1018,122 +982,6 @@ async function asrSmoke(model: AsrModel, wav: string, language: string): Promise
  * A second, scripted "computer" is linked to the same account to make changes this app must receive.
  * Ends with both devices unlinked again.
  */
-async function cloudSmoke({ cloud, settings, meetings }: Pick<SmokeDeps, "cloud" | "settings" | "meetings">): Promise<Record<string, unknown> & { ok: boolean }> {
-  const base = (process.env.IGPT_CLOUD_URL ?? "").replace(/\/+$/, "")
-  const email = process.env.IGPT_SMOKE_USER
-  const password = process.env.IGPT_SMOKE_PASS
-  const steps: Record<string, unknown> = {}
-  const fail = (step: string, detail: unknown) => ({ ok: false, failedAt: step, detail, steps })
-  if (!base || !email || !password) return fail("env", "IGPT_CLOUD_URL, IGPT_SMOKE_USER and IGPT_SMOKE_PASS are required")
-
-  const call = async (method: string, path: string, opts: { body?: unknown; token?: string; cookie?: string } = {}) => {
-    const res = await fetch(`${base}${path}`, {
-      method,
-      headers: {
-        "Content-Type": "application/json",
-        ...(opts.token ? { Authorization: `Bearer ${opts.token}` } : {}),
-        ...(opts.cookie ? { Cookie: opts.cookie } : {})
-      },
-      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined
-    })
-    const body = (await res.json().catch(() => ({}))) as Record<string, any>
-    if (!res.ok) throw new Error(`${method} ${path} -> ${res.status} ${JSON.stringify(body).slice(0, 200)}`)
-    return { body, res }
-  }
-  const waitFor = async (what: string, check: () => boolean | Promise<boolean>, ms = 15000) => {
-    const deadline = Date.now() + ms
-    while (Date.now() < deadline) {
-      if (await check()) return true
-      await sleep(300)
-    }
-    throw new Error(`timed out waiting for ${what}`)
-  }
-
-  let otherToken = ""
-  try {
-    // Seed one local meeting so the upload path is exercised.
-    const smokeMeetingId = `smoke_${Date.now()}`
-    meetings.save({
-      id: smokeMeetingId,
-      title: "Smoke meeting",
-      startTime: Date.now() - 60000,
-      endTime: Date.now(),
-      duration: 60000,
-      transcript: [{ text: "hello from the smoke test", timestamp: Date.now(), confidence: 1, speaker: 0 }],
-      fullTranscriptText: "hello from the smoke test",
-      language: "en",
-      status: "completed",
-      createdAt: Date.now(),
-      updatedAt: Date.now()
-    })
-    if (settings.get().cloud) await cloud.unlink()
-
-    // 1. app side: start linking (no browser is opened in smoke mode)
-    const started = await cloud.linkStart()
-    steps.code = started.code
-    if (!started.code) return fail("link-start", started)
-
-    // 2. browser side: sign in and confirm the code
-    const signIn = await call("POST", "/api/auth/sign-in", { body: { email, password } })
-    const cookie = (signIn.res.headers.getSetCookie?.() ?? []).map((c) => c.split(";")[0]).find((c) => c.startsWith("session=")) ?? ""
-    if (!cookie) return fail("sign-in", "no session cookie")
-    await call("POST", "/api/app/link/claim", { cookie, body: { code: started.code } })
-
-    // 3. app side: the poll picks the token up and goes online
-    await waitFor("cloud online", () => cloud.state().status === "online", 20000)
-    steps.linkedAs = cloud.state().email
-
-    // 4. a second computer on the same account, scripted
-    const otherId = `smoke${Date.now().toString(36)}other`
-    const other = await call("POST", "/api/app/link/start", { body: { deviceId: otherId, name: "Smoke second computer", platform: "linux", appVersion: "smoke" } })
-    await call("POST", "/api/app/link/claim", { cookie, body: { code: other.body.code } })
-    otherToken = (await call("GET", `/api/app/link/poll?code=${other.body.code}&deviceId=${otherId}`)).body.token
-    if (!otherToken) return fail("second-device", "no token")
-
-    // 5. the account has this app's profile, prompts and meeting
-    const profile = (await call("GET", "/api/app/profile", { token: otherToken })).body.profile
-    const prompts = (await call("GET", "/api/app/prompts", { token: otherToken })).body.prompts as { id: string; title: string; content: string; notes: string; active: boolean }[]
-    await waitFor("meeting upload", async () => (await call("GET", "/api/app/meetings", { token: otherToken })).body.index.some((m: { localId: string }) => m.localId === smokeMeetingId))
-    steps.initialUpload = { profile: Boolean(profile), prompts: prompts.length, meeting: "ok" }
-    if (!profile || prompts.length < 1) return fail("initial-upload", steps)
-
-    // 6. other computer -> this app (live): a setting
-    const before = settings.get().answerLength
-    const target = before === "short" ? "medium" : "short"
-    await call("PUT", "/api/app/profile", { token: otherToken, body: { settings: { ...profile.settings, answerLength: target } } })
-    await waitFor("remote setting to arrive", () => settings.get().answerLength === target)
-    steps.remoteToLocal = "ok"
-
-    // 7. this app -> the account: a setting
-    const lang = settings.get().outputLanguage === "fr" ? "de" : "fr"
-    settings.update({ outputLanguage: lang })
-    await waitFor("local setting to upload", async () => (await call("GET", "/api/app/profile", { token: otherToken })).body.profile?.settings?.outputLanguage === lang)
-    steps.localToRemote = "ok"
-
-    // 8. a prompt edited on the other computer shows up here
-    await call("PUT", "/api/app/prompts", { token: otherToken, body: { prompts: prompts.map((p, i) => ({ ...p, notes: i === 0 ? "smoke background note" : p.notes })) } })
-    await waitFor("remote prompt edit", () => settings.get().prompts.some((p) => p.notes === "smoke background note"))
-    steps.promptSync = "ok"
-
-    // 9. the meeting deleted on the other computer disappears here
-    await call("DELETE", `/api/app/meetings/${smokeMeetingId}`, { token: otherToken })
-    await waitFor("remote meeting delete", () => !meetings.get(smokeMeetingId))
-    steps.meetingDelete = "ok"
-
-    // 10. clean up: restore, unlink both
-    settings.update({ answerLength: before, outputLanguage: "en" })
-    await sleep(1500)
-    await call("DELETE", "/api/app/device", { token: otherToken })
-    otherToken = ""
-    await cloud.unlink()
-    steps.unlinked = cloud.state().status
-    return { ok: cloud.state().status === "off", steps }
-  } catch (err) {
-    if (otherToken) await call("DELETE", "/api/app/device", { token: otherToken }).catch(() => undefined)
-    return fail("exception", (err as Error).message)
-  }
-}
-
 /** Windows text-to-speech through the default speakers; resolves false where unavailable. */
 function speakOnWindows(text: string): Promise<boolean> {
   if (process.platform !== "win32") return Promise.resolve(false)

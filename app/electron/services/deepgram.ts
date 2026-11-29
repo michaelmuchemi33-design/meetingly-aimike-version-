@@ -1,27 +1,21 @@
 import { EventEmitter } from "node:events"
 import WebSocket from "ws"
-import { APP_TOKEN, relayWsUrl } from "../../shared/relay"
 import type { TranscriptEvent } from "../../shared/types"
 import { t } from "../../shared/i18n"
 
 export interface DeepgramOptions {
-  /** Per-install id sent to the relay for quotas. */
-  deviceId: string
-  /** Account and client headers for the relay (see relayAuth.ts). */
-  headers?: Record<string, string>
+  /** Decrypted API key read only by Electron's main process. */
+  apiKey: string
   language: string
   sampleRate?: number
-  /** Override the relay base URL (tests, development). */
-  relayUrl?: string
 }
 
 const KEEP_ALIVE_MS = 8000
 const OPEN_TIMEOUT_MS = 15000
 
 /**
- * One live-transcription socket, opened through the relay (which holds the
- * Deepgram key). No reconnect logic here; the recording session decides
- * whether to open a new one when this closes.
+ * Direct Deepgram live transcription. The API key is only used in Electron's main process.
+ * The recording session owns reconnect behavior.
  *
  * Events: "open", "close" (code, reason), "error" (Error), "transcript" (TranscriptEvent)
  */
@@ -41,6 +35,7 @@ export class DeepgramSocket extends EventEmitter {
   connect(): Promise<void> {
     const params = new URLSearchParams({
       language: this.opts.language,
+      model: "nova-3",
       encoding: "linear16",
       sample_rate: String(this.opts.sampleRate ?? 16000),
       channels: "1",
@@ -51,15 +46,17 @@ export class DeepgramSocket extends EventEmitter {
       vad_events: "true",
       diarize: "true"
     })
-    const base = relayWsUrl(this.opts.relayUrl ?? process.env.IGPT_RELAY_URL ?? undefined)
-    const ws = new WebSocket(`${base}/v1/listen?${params}`, {
-      headers: { Authorization: `Bearer ${APP_TOKEN}`, "X-Device-Id": this.opts.deviceId, ...this.opts.headers }
+    if (!this.opts.apiKey) throw new Error(t("Add your Deepgram API key in Settings to use live transcription."))
+    const ws = new WebSocket(`wss://api.deepgram.com/v1/listen?${params}`, {
+      headers: { Authorization: `Token ${this.opts.apiKey}` },
+      handshakeTimeout: OPEN_TIMEOUT_MS,
+      maxPayload: 1024 * 1024
     })
     this.ws = ws
 
     return new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => {
-        reject(new Error(t("The transcription server did not answer in time.")))
+        reject(new Error(t("Deepgram did not answer in time. Check your connection and API key.")))
         ws.terminate()
       }, OPEN_TIMEOUT_MS)
 
@@ -87,10 +84,10 @@ export class DeepgramSocket extends EventEmitter {
         clearTimeout(timer)
         const err = new Error(
           res.statusCode === 401
-            ? t("This build of Meetingly is no longer accepted by the server. Please update the app.")
+            ? t("Deepgram rejected the API key. Check the key in Settings.")
             : res.statusCode === 429
-              ? t("Daily transcription limit reached. Try again tomorrow.")
-              : t("Transcription server refused the connection (HTTP {status})", { status: res.statusCode ?? "" })
+              ? t("Deepgram rejected the connection because its account or usage limit was reached.")
+              : t("Deepgram refused the connection (HTTP {status}). Check the API key, project and usage limits.", { status: res.statusCode ?? "" })
         )
         this.emit("error", err)
         reject(err)
@@ -134,6 +131,72 @@ export class DeepgramSocket extends EventEmitter {
   }
 }
 
+/** Transcribe a completed push-to-talk recording through Deepgram's prerecorded endpoint. */
+export async function deepgramTranscribe(
+  audioBase64: string,
+  mimeType: string,
+  apiKey: string,
+  language = "en"
+): Promise<string> {
+  if (!apiKey) throw new Error(t("Add your Deepgram API key in Settings to use voice chat."));
+  if (!audioBase64 || audioBase64.length > 14 * 1024 * 1024) {
+    throw new Error(t("The voice recording is empty or too large. Keep recordings under 60 seconds."));
+  }
+  const mediaType = mimeType.split(";")[0].trim().toLowerCase();
+  if (!/^audio\/(webm|ogg|wav|mpeg|mp4|x-wav|flac|aac)$/.test(mediaType)) {
+    throw new Error(t("This audio format is not supported. Try recording again."));
+  }
+  const bytes = Buffer.from(audioBase64, "base64");
+  if (!bytes.length || bytes.length > 10 * 1024 * 1024) {
+    throw new Error(t("The voice recording is empty or too large. Keep recordings under 60 seconds."));
+  }
+  const query = new URLSearchParams({ model: "nova-3", language, smart_format: "true", punctuate: "true" });
+  const response = await fetch("https://api.deepgram.com/v1/listen?" + query.toString(), {
+    method: "POST",
+    headers: { Authorization: "Token " + apiKey, "Content-Type": mediaType },
+    body: bytes,
+    signal: AbortSignal.timeout(60_000)
+  });
+  if (!response.ok) {
+    const detail = await response.text().catch(() => "");
+    const message = response.status === 401 || response.status === 403
+      ? t("Deepgram rejected the API key. Check the key in Settings.")
+      : response.status === 402 || response.status === 429
+        ? t("Deepgram transcription is unavailable because the account has insufficient balance or has reached a usage limit.")
+        : t("Deepgram transcription failed (HTTP {status}): {detail}", { status: response.status, detail: detail.slice(0, 180) });
+    throw new Error(message);
+  }
+  const payload = await response.json() as {
+    results?: { channels?: Array<{ alternatives?: Array<{ transcript?: string }> }> }
+  };
+  const transcript = payload.results?.channels?.[0]?.alternatives?.[0]?.transcript?.trim() ?? "";
+  if (!transcript) throw new Error(t("No speech was detected. Hold the microphone button and try again."));
+  return transcript;
+}
+
+/** Synthesize spoken output with Deepgram Aura; returns MP3 bytes as base64 for a renderer audio element. */
+export async function deepgramSpeak(text: string, apiKey: string, voice = "aura-2-thalia-en"): Promise<string> {
+  const trimmed = text.trim()
+  if (!trimmed) throw new Error(t("There is no answer to read aloud."))
+  if (!apiKey) throw new Error(t("Add your Deepgram API key in Settings to enable read-aloud."))
+  if (trimmed.length > 5000) throw new Error(t("That answer is too long to read aloud."))
+  const response = await fetch("https://api.deepgram.com/v1/speak?model=" + encodeURIComponent(voice) + "&encoding=mp3", {
+    method: "POST",
+    headers: { Authorization: "Token " + apiKey, "Content-Type": "application/json" },
+    body: JSON.stringify({ text: trimmed }),
+    signal: AbortSignal.timeout(45_000)
+  })
+  if (!response.ok) {
+    const detail = await response.text().catch(() => "")
+    const message = response.status === 401 || response.status === 403
+      ? t("Deepgram rejected the API key. Check the key in Settings.")
+      : response.status === 402 || response.status === 429
+        ? t("Deepgram TTS is unavailable because the account has insufficient balance or has reached a usage limit.")
+        : t("Deepgram speech generation failed (HTTP {status}): {detail}", { status: response.status, detail: detail.slice(0, 180) })
+    throw new Error(message)
+  }
+  return Buffer.from(await response.arrayBuffer()).toString("base64")
+}
 /** Extract a transcript event from a Deepgram `Results` message (relayed verbatim). */
 export function parseDeepgramMessage(raw: string): TranscriptEvent | null {
   let msg: any
@@ -158,7 +221,7 @@ export function parseDeepgramMessage(raw: string): TranscriptEvent | null {
 
 function describeSocketError(err: Error & { code?: string }): Error {
   if (["ENOTFOUND", "EAI_AGAIN", "ECONNREFUSED", "ETIMEDOUT"].includes(err.code ?? "")) {
-    return new Error(t("Cannot reach the Meetingly server. Check your internet connection."))
+    return new Error(t("Cannot reach Deepgram. Check your internet connection."))
   }
   return err
 }

@@ -16,10 +16,11 @@ afterEach(() => {
 })
 
 describe("SettingsStore", () => {
-  it("keeps meetings on this computer only when turned on", () => {
+  it("keeps meetings on this computer in every mode", () => {
     const file = tmpFile()
-    expect(new SettingsStore(file).get().keepMeetingsLocal).toBe(false)
-    new SettingsStore(file).update({ keepMeetingsLocal: true })
+    const store = new SettingsStore(file)
+    expect(store.get().keepMeetingsLocal).toBe(true)
+    store.update({ keepMeetingsLocal: false })
     expect(new SettingsStore(file).get().keepMeetingsLocal).toBe(true)
   })
 
@@ -42,13 +43,13 @@ describe("SettingsStore", () => {
     expect(reloaded.get().stealth).toBe(false)
   })
 
-  it("has suggestions off by default (1.2.5), and keeps them on where they were saved on", () => {
+  it("keeps suggestions disabled in this one-session build", () => {
     const file = tmpFile()
     expect(new SettingsStore(file).get().suggestions).toBe(false)
     fs.writeFileSync(file, JSON.stringify({ outputLanguage: "ru", suggestions: true, __v: 2 }))
-    expect(new SettingsStore(file).get().suggestions).toBe(true)
+    expect(new SettingsStore(file).get().suggestions).toBe(false)
     const store = new SettingsStore(file)
-    store.update({ suggestions: false })
+    store.update({ suggestions: true })
     expect(new SettingsStore(file).get().suggestions).toBe(false)
   })
 
@@ -72,7 +73,7 @@ describe("SettingsStore", () => {
     fs.writeFileSync(file, JSON.stringify({ deviceId: "existing-device-id", autoLaunch: "yes", stealth: null }))
     const store = new SettingsStore(file)
     expect(store.get().autoLaunch).toBe(false)
-    expect(store.get().stealth).toBe(true)
+    expect(store.get().stealth).toBe(false)
   })
 
   it("never ends up without a prompt or with a dangling active id", () => {

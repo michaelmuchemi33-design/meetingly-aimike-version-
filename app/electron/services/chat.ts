@@ -117,6 +117,29 @@ export class ChatService extends EventEmitter {
     }
   }
 
+  /** Analyze a user-selected image or webcam photo; image bytes are not saved in chat history. */
+  async analyzeImage(base64Jpeg: string, prompt?: string): Promise<void> {
+    if (this.busy) throw new Error(t("Wait for the current answer to finish."));
+    const image = base64Jpeg.trim();
+    if (!image || image.length > 7 * 1024 * 1024 || !/^[A-Za-z0-9+/]+={0,2}$/.test(image)) {
+      throw new Error(t("Choose a valid JPEG image under 5 MB."));
+    }
+    this.supersedeProbe();
+    this.setBusy(true);
+    const question = prompt?.trim() || "Describe this image. Read any visible text and explain the important details.";
+    this.push({ role: "user", kind: "image", text: question });
+    try {
+      const { text } = await this.deps.llm.vision(image, question, this.systemPrompt());
+      this.push({ role: "assistant", kind: "screenshot", text: text || t("(no description)") });
+    } catch (err) {
+      this.push({ role: "assistant", kind: "error", text: errorText(err) });
+      throw err;
+    } finally {
+      this.setBusy(false);
+      this.drainSoon();
+    }
+  }
+
   /** Check queued utterances one at a time; pauses while a visible reply runs. */
   private async drain(): Promise<void> {
     if (this.draining) return
@@ -215,7 +238,23 @@ export class ChatService extends EventEmitter {
   }
 
   private systemPrompt(): string {
-    return composeSystemPrompt(this.deps.settings.activePrompt(), this.deps.settings.get(), this.deps.llm.languageInstruction())
+    const settings = this.deps.settings.get()
+    const base = composeSystemPrompt(this.deps.settings.activePrompt(), settings, this.deps.llm.languageInstruction())
+    const profile = [
+      (settings.interviewDetails ?? "").trim() ? `INTERVIEW / ROLE BRIEF:\n${(settings.interviewDetails ?? "").trim()}` : "",
+      (settings.cvSummary ?? "").trim() ? `USER CV PROFILE (verified source facts; do not invent or exaggerate):\n${(settings.cvSummary ?? "").trim()}` : ""
+    ].filter(Boolean)
+    const focus = [
+      "INTERVIEW FOCUS AND ANSWER QUALITY",
+      "Treat the saved role brief, job description, company context and stated evaluation criteria as the reference point. Keep each answer relevant to the role's actual responsibilities and required skills; do not drift into unrelated generic advice.",
+      "For each role-related answer, identify the competency being assessed, answer directly, then support it with the most relevant evidence from the supplied CV or conversation. Explain what the user personally did, the tools or decisions involved, and the outcome only when those facts are supplied.",
+      "For behavioural questions, use a natural STAR structure (situation, task, action, result) and keep the user's actions distinct from the team's actions. Never invent projects, employers, responsibilities, dates, metrics, customers or results.",
+      "For technical questions, explain the concept accurately, show a practical approach, mention important trade-offs, and give a concrete example, implementation detail or validation/test when useful. For system-design questions, cover requirements, architecture, data flow, failure modes, scale, security, observability and cost as relevant.",
+      "For situational questions, state any important assumption, outline a sensible sequence of actions, explain how success would be measured, and mention risks or escalation when appropriate.",
+      "Use the live transcript and earlier turns to understand follow-up questions and maintain the thread. Prefer the interviewer's latest specific question over older context. Ignore transcription noise; ask for clarification only when the missing detail changes the answer.",
+      "Speak in a confident but honest first person only when describing the user's own experience. When the CV or saved brief does not support a personal claim, say so plainly and offer a truthful way to frame adjacent experience. Do not pretend the user knows or has done something that is not evidenced."
+    ].join("\n")
+    return [base, focus, ...profile].filter(Boolean).join("\n\n")
   }
 
   private push(partial: Omit<ChatMessage, "id" | "timestamp"> & { id?: string }): ChatMessage {
@@ -267,6 +306,7 @@ export function buildMessages(parts: PromptParts): LlmMessage[] {
     if (m.kind === "error") continue
     let content = m.text
     if (m.kind === "screenshot") content = `[Screenshot analysis]\n${m.text}`
+    if (m.kind === "image" && m.role === "user") content = `[Image analysis request] ${m.text}`
     if (m.kind === "auto" && m.role === "user") content = `[Heard in the meeting] ${m.text}`
     messages.push({ role: m.role, content })
   }
