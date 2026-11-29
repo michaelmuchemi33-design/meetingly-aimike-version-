@@ -68,6 +68,8 @@ describe("composeSystemPrompt", () => {
     expect(out).toContain("complete, well-explained answer")
     expect(out).toContain("reasoning")
     expect(out).toContain("concrete example")
+    expect(DEFAULT_PROMPT.content).toContain("explicit mock interview")
+    expect(DEFAULT_PROMPT.content).toContain("evaluate it constructively")
   })
 })
 
