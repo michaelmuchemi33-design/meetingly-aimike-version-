@@ -87,7 +87,7 @@ export type AnswerLength = "short" | "medium" | "auto"
 
 /** Detailed answers that remain scannable in a live conversation. */
 export const ANSWER_FORMAT =
-  "Start with one bold sentence that directly answers the question. Then give 3 to 5 useful bullets written as complete, short clauses or sentences (not cryptic fragments). Add a concrete example, explanation, implementation detail, trade-off or next step when it materially improves the answer. Use a short heading only for a longer multi-part answer. Stay natural and easy to say aloud; never pad the response."
+  "Start with one bold sentence that directly answers the question. Then give 3 to 5 useful bullets written as complete, short clauses or sentences (not cryptic fragments). When asked to explain a concept, cover what it is, why it matters, how it works and a practical example; define unfamiliar terms and expand acronyms on first use. Add implementation details, trade-offs, limitations, validation or a next step when they materially improve the answer. Use a short heading only for a longer multi-part answer. Calibrate depth to the question, stay natural and easy to say aloud, and never pad the response."
 
 export const ANSWER_LENGTHS: Record<AnswerLength, { label: string; instruction: string }> = {
   short: {
@@ -100,7 +100,7 @@ export const ANSWER_LENGTHS: Record<AnswerLength, { label: string; instruction: 
   },
   auto: {
     label: "Detailed (recommended)",
-    instruction: "Default to a complete, well-explained answer rather than a terse summary. Cover the reasoning and the most relevant practical details. For technical questions, include the approach, trade-offs and a concrete example or test; for behavioural questions, give a grounded example. Use enough depth to answer likely follow-ups, but do not repeat yourself."
+    instruction: "Default to a complete, well-explained answer rather than a terse summary. Explain the reasoning, purpose and practical details, not just the conclusion. When explaining a concept, cover what it is, why it matters, how it works and a realistic example; define specialist terms and expand acronyms on first use. For technical questions, include an implementation approach, important trade-offs, failure cases and a concrete example or test; for behavioural questions, give a grounded example with the user's specific actions and outcome. Mention assumptions and limitations where relevant. Use enough depth to answer likely follow-ups, but do not repeat yourself."
   }
 }
 

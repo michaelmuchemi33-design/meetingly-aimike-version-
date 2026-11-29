@@ -29,6 +29,7 @@ import { markdownToPlain } from "@/lib/plain-text"
 import { Button } from "@/components/ui/button"
 import { Select } from "@/components/ui/fields"
 import { Markdown } from "@/components/Markdown"
+import { buildPracticeQuestionPrompt, buildPracticeReviewPrompt, type PracticeQuestionType } from "@/lib/interview-practice"
 
 /**
  * The panel attached under the toolbar: answers, live transcript and local settings.
@@ -976,6 +977,8 @@ function SettingsTab({ settings, update, autoAllowed }: {
           </div>
         </div>
 
+        <PracticeInterview settings={settings} />
+
         <div className="space-y-2 py-2">
           <div>
             <div className="text-[12px] font-semibold text-white/90">{t("Speech recognition and voice")}</div>
@@ -1050,6 +1053,121 @@ function SettingsTab({ settings, update, autoAllowed }: {
         </Button>
         <span className="min-w-0 flex-1 truncate text-center text-[10.5px] text-white/30" title={`Meetingly Mike ${settings.version}`}>v{settings.version}</span>
       </div>
+    </div>
+  )
+}
+
+/** A visible mock-interview workflow; the user answers first, then receives a grounded review. */
+function PracticeInterview({ settings }: { settings: SettingsView }) {
+  const [questionType, setQuestionType] = useState<PracticeQuestionType>("mixed")
+  const [question, setQuestion] = useState("")
+  const [answer, setAnswer] = useState("")
+  const [feedback, setFeedback] = useState("")
+  const [phase, setPhase] = useState<"idle" | "asking" | "answering" | "reviewing" | "reviewed">("idle")
+  const [practiceError, setPracticeError] = useState<string | null>(null)
+  const pending = useRef<"question" | "review" | null>(null)
+  const canPractice = Boolean(settings.ownKey && (settings.interviewDetails.trim() || settings.cvSummary.trim()))
+
+  useEvent("chat:message", (message) => {
+    if (message.role !== "assistant" || !pending.current) return
+    const task = pending.current
+    pending.current = null
+    if (message.kind === "error") {
+      setPracticeError(message.text)
+      setPhase(task === "question" ? "idle" : "answering")
+      return
+    }
+    if (task === "question") {
+      setQuestion(message.text)
+      setAnswer("")
+      setFeedback("")
+      setPhase("answering")
+    } else {
+      setFeedback(message.text)
+      setPhase("reviewed")
+    }
+  })
+
+  const askQuestion = async () => {
+    if (!canPractice || phase === "asking" || phase === "reviewing") return
+    setPracticeError(null)
+    setFeedback("")
+    pending.current = "question"
+    setPhase("asking")
+    try {
+      await api.invoke("chat:send", buildPracticeQuestionPrompt(questionType, question))
+    } catch (err) {
+      pending.current = null
+      setPhase("idle")
+      setPracticeError(invokeError(err))
+    }
+  }
+
+  const reviewAnswer = async () => {
+    if (!question.trim() || !answer.trim() || phase === "reviewing") return
+    setPracticeError(null)
+    pending.current = "review"
+    setPhase("reviewing")
+    try {
+      await api.invoke("chat:send", buildPracticeReviewPrompt(question, answer))
+    } catch (err) {
+      pending.current = null
+      setPhase("answering")
+      setPracticeError(invokeError(err))
+    }
+  }
+
+  return (
+    <div className="space-y-2.5 py-3">
+      <div>
+        <div className="text-[12px] font-semibold text-white/90">{t("Practice interview")}</div>
+        <p className="text-[10.5px] leading-snug text-white/40">{t("Run a mock interview using your saved role brief and CV. Answer in your own words, then get a detailed scorecard and a stronger fact-grounded version.")}</p>
+      </div>
+      <div className="flex items-center gap-2">
+        <Select value={questionType} onChange={(e) => setQuestionType(e.target.value as PracticeQuestionType)} className="h-7 min-w-0 flex-1 px-2 py-0 text-[11px]" aria-label={t("Practice question type")}>
+          <option value="mixed">{t("Mixed questions")}</option>
+          <option value="technical">{t("Technical")}</option>
+          <option value="behavioral">{t("Behavioural")}</option>
+          <option value="situational">{t("Situational")}</option>
+        </Select>
+        <Button size="sm" variant="primary" className="h-7 shrink-0 px-2.5 text-[11px]" onClick={() => void askQuestion()} disabled={!canPractice || phase === "asking" || phase === "reviewing"}>
+          {phase === "asking" ? t("Preparing…") : question ? t("Next question") : t("Ask first question")}
+        </Button>
+      </div>
+      {!canPractice && <p className="text-[10.5px] text-amber-200/80">{t("Save an interview brief or import a CV, and configure an AI provider, to start practice.")}</p>}
+      {question && (
+        <div className="space-y-1.5 rounded-md border border-white/10 bg-white/[0.04] p-2.5">
+          <div className="text-[10px] font-semibold uppercase tracking-wide text-sky-200/80">{t("Interview question")}</div>
+          <Markdown text={question} className="text-[12px]" />
+        </div>
+      )}
+      {question && phase !== "asking" && (
+        <div className="space-y-1.5">
+          <label className="block text-[10.5px] font-medium text-white/75" htmlFor="practice-answer">{t("Your answer")}</label>
+          <textarea
+            id="practice-answer"
+            value={answer}
+            onChange={(e) => setAnswer(e.target.value)}
+            rows={4}
+            maxLength={6000}
+            placeholder={t("Answer as you would in the interview. Include the situation, your actions and the result where relevant…")}
+            className="min-h-[88px] w-full resize-y rounded-md border border-white/10 bg-black/25 px-2.5 py-2 text-[11.5px] leading-relaxed text-white placeholder:text-white/30 focus:border-white/30 focus:outline-none"
+          />
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[10px] text-white/35">{answer.length}/6000</span>
+            <Button size="sm" variant="secondary" className="h-7 px-2.5 text-[11px]" onClick={() => void reviewAnswer()} disabled={!answer.trim() || phase === "reviewing" || phase === "asking"}>
+              {phase === "reviewing" ? t("Reviewing…") : t("Evaluate my answer")}
+            </Button>
+          </div>
+        </div>
+      )}
+      {feedback && (
+        <div className="max-h-64 space-y-1.5 overflow-y-auto rounded-md border border-emerald-300/15 bg-emerald-400/[0.04] p-2.5">
+          <div className="text-[10px] font-semibold uppercase tracking-wide text-emerald-200/80">{t("Practice feedback")}</div>
+          <Markdown text={feedback} className="text-[11.5px]" />
+        </div>
+      )}
+      {practiceError && <p role="alert" className="text-[10.5px] text-rose-200">{practiceError}</p>}
     </div>
   )
 }

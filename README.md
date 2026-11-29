@@ -9,6 +9,8 @@ Meetingly Mike keeps the application, settings, interview brief, imported CV pro
 - **Interview preparation.** Paste a job description, role, company notes and interview format into the local Interview preparation section.
 - **CV import.** Choose a PDF CV. The app sends it directly to your configured OpenRouter endpoint once and saves the extracted, factual profile locally.
 - **Preparation guide.** Generate a structured practice guide with a short introduction, role-specific topics, likely questions, grounded experience examples, STAR outlines, questions to ask, and CV details to verify.
+- **Mock interview mode.** Generate one role-specific question at a time, write your own answer, then receive a detailed scorecard, constructive feedback, a stronger version grounded in your CV, and a realistic follow-up.
+- **Explanatory answers.** Detailed mode explains concepts, purpose, mechanics, examples, trade-offs, limitations and practical validation rather than returning terse bullet fragments.
 - **Live transcript.** Capture system audio, microphone audio, or both. Use your own Deepgram key for live transcription, or explicitly select the on-device ASR engine.
 - **AI answers.** Use your own OpenRouter key and selected model. Requests go directly from the desktop app to that endpoint; there is no Meetingly relay fallback.
 - **Read answers aloud.** Use the speaker control on an answer to generate speech with Deepgram Aura-2.

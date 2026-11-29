@@ -1,7 +1,7 @@
 {
   "name": "meetingly",
   "productName": "Meetingly Mike",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "description": "Local-first meeting and interview practice assistant with direct OpenRouter, Deepgram transcription and read-aloud.",
   "main": "dist-electron/main.js",
   "private": true,
