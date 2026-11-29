@@ -1155,7 +1155,7 @@ function PracticeInterview({ settings }: { settings: SettingsView }) {
           />
           <div className="flex items-center justify-between gap-2">
             <span className="text-[10px] text-white/35">{answer.length}/6000</span>
-            <Button size="sm" variant="secondary" className="h-7 px-2.5 text-[11px]" onClick={() => void reviewAnswer()} disabled={!answer.trim() || phase === "reviewing" || phase === "asking"}>
+            <Button size="sm" variant="secondary" className="h-7 px-2.5 text-[11px]" onClick={() => void reviewAnswer()} disabled={!answer.trim() || phase === "reviewing"}>
               {phase === "reviewing" ? t("Reviewing…") : t("Evaluate my answer")}
             </Button>
           </div>
